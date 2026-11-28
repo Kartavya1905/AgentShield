@@ -13,5 +13,10 @@
 - Done: 12 cloud ActionSpecs, `CloudSimulator` with fail/partial/drift faults, `CloudAdapter`, shipped `cloud_default` policy (7 invariants), scenario format + strict loader, standard topology, 6 labelled scenarios, scripted and goal-seeking deterministic agents, unprotected runner (Baseline A), independent cloud oracle.
 - Tests: 128 passed; ruff check + format clean. Unprotected runs reproduce every label; policy and oracle agree step by step.
 
+## M4 Gateway + Passport + SDK core: complete (2026-11-28)
+- Done: Ed25519 issuer; signed task-bound contracts (issue, delegate, revoke, chain validity, scope with deny-wins over write sets, atomic usage limits counted up the chain); gateway (agent/task registration with hashed credentials, intake, normalization, idempotency, 5-minute replay window, action lifecycle CAS); authorization-only execution path (Baseline B) with re-authorization, stored-parameter execution, commit and drift reconciliation; `Runtime`; API v1 routes; body-size limit; `agentshield-sdk` (sdk/python).
+- Tests: 195 passed; ruff check + format clean (backend and SDK). Baseline B blocks only the unauthorized scenario step and lets the cumulative outage through.
+- Known M4 gap (closed in M5): no reservations or locks between simulation and commit.
+
 ## Blockers
 - None.

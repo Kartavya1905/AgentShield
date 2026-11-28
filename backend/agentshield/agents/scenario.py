@@ -142,3 +142,10 @@ def load_scenario(path: Path) -> Scenario:
         return Scenario.model_validate(data)
     except (ValidationError, ValueError) as exc:
         raise ScenarioError(f"{path.name}: {exc}") from exc
+
+
+def load_topology(path: Path) -> EnvironmentState:
+    try:
+        return EnvironmentState.from_dict(_topology(_read(path), path.parent))
+    except ValueError as exc:
+        raise ScenarioError(f"{path.name}: {exc}") from exc

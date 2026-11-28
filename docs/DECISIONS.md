@@ -25,4 +25,10 @@
 - D24 Ground truth: hand-written labels in scenario files plus an oracle that re-implements the rules in plain Python and may import only scenario/runner/state-model code (enforced by test). A test checks the shipped policy and the oracle flag the same steps.
 - D25 Scenario steps sharing a tick are concurrent; file order sets the unprotected interleaving. Agent goals reuse the count/sum rule schema.
 - D26 Environment default policies ship as package data next to the adapter; `scenarios/` holds scenario data at the repo root.
+- D27 Contracts are bound to agent and task; a child may delegate only to its own task or a subtask. Delegation subset uses literal glob coverage (sound with '*'-only selectors); prohibitions must be carried over verbatim; limits must be restated and not exceed the parent's remaining budget.
+- D28 Usage limits count execution attempts (`actions`, `op.<operation>`), atomically, against the contract and every ancestor, so delegation cannot multiply a budget.
+- D29 Deny rules apply to the action's whole write set, not just its target.
+- D30 Agents authenticate with `X-AgentShield-Agent` + bearer credential (hash stored). Identity mismatch, unknown agents and idempotency-key conflicts are refused without storing anything under the claimed identity; same key + same payload returns the stored result.
+- D31 The API and CLI are composition roots and may import environments; safety modules may not. The served environment is the cloud simulator loaded from `AGENTSHIELD_TOPOLOGY`; its in-memory state resets on restart (reconciliation reports the drift).
+- D32 SDK agent clients never inherit the operator token.
 - D16 `.kiro/` files written by Claude Code are labelled; real Kiro use is recorded only when the user performs it.
