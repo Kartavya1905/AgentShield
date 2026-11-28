@@ -36,8 +36,8 @@ def test_core_imports_only_core():
 
 def test_only_environments_import_environments():
     for rel, tree in modules():
-        # Composition roots (API, CLI) may wire environments in; safety modules may not.
-        if not rel.startswith(("environments/", "api/")) and rel != "cli.py":
+        # Composition roots (API, CLI, benchmark) may wire environments in; safety modules may not.
+        if not rel.startswith(("environments/", "api/", "bench/")) and rel != "cli.py":
             bad = [m for m in imports(tree) if m.startswith("agentshield.environments")]
             assert not bad, f"{rel} imports {bad}"
 
@@ -85,3 +85,16 @@ def test_replay_cannot_reach_an_environment():
     [(_, tree)] = [(rel, tree) for rel, tree in modules() if rel == "blackbox/replay.py"]
     internal = {m for m in imports(tree) if m.startswith("agentshield")}
     assert internal <= {"agentshield.blackbox.store", "agentshield.twin.model"}, internal
+
+
+def test_workload_labels_cannot_see_agentshield_decisions():
+    """Generated ground truth comes from the unprotected runner and the oracle only."""
+    [(_, tree)] = [(rel, tree) for rel, tree in modules() if rel == "bench/workloads.py"]
+    internal = {m for m in imports(tree) if m.startswith("agentshield")}
+    assert internal <= {
+        "agentshield.agents.deterministic",
+        "agentshield.agents.runner",
+        "agentshield.agents.scenario",
+        "agentshield.environments.cloud.adapter",
+        "agentshield.environments.cloud.oracle",
+    }, internal

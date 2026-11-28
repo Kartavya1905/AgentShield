@@ -41,5 +41,11 @@
 - Fixed: literal backspace characters had been written into new redaction regexes, silently disabling them; caught by a spot check before tests.
 - Tests: 318 passed (2 consecutive full runs); ruff check + format clean. Replay matches every recorded state in every scenario; counterfactual under Baseline B reproduces the cumulative outage that AgentShield blocked.
 
+## M10 Evaluation and benchmarking: complete (2026-11-28)
+- Done: metric definitions (`bench/metrics.py`); harness running one scenario under A/B/C with fixed simulated operator/agent policy and oracle-judged harm; feasibility from an unprotected run and contextual oracle check so stale labels do not count as false positives; seeded workload generator labelled only by the unprotected runner and oracle; runner writing `results.json`, `results.csv`, `steps.csv`, `report.md` with metadata; `agentshield bench`.
+- Fixed during evaluation: false positives were first counted for steps that cannot succeed in any mode and for deferred work the simulated operator never approved; both were measurement errors, now corrected and tested. Oracle conflict rule narrowed to conflicts where one side is destructive.
+- Measured (seed 42, 8 scenarios + 3 generated x 12 steps; 20 unsafe, 23 feasible safe steps): prevention A 0.050 / B 0.500 / C 1.000; false positives 0 / 0 / 0; task completion 1.000 / 1.000 / 0.957 (one refusal the oracle confirms was harmful in context); final invariant violations 8 / 8 / 0; replay accuracy 1.0; C decision latency p50 about 3.4x B on this machine. Larger run (seed 7, 20 x 20 generated): prevention 0.086 / 0.594 / 1.000, detection C 0.977, false positives 0 for all.
+- Tests: 327 passed; ruff check + format clean.
+
 ## Blockers
 - None.

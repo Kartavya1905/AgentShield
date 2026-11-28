@@ -17,8 +17,14 @@ def _parser() -> argparse.ArgumentParser:
     sub.add_parser("replay", help="rebuild state from the recorded transitions")
     cf = sub.add_parser("counterfactual", help="re-run recorded proposals under another mode")
     cf.add_argument("--mode", choices=["A", "B", "C"], required=True)
+    bench = sub.add_parser("bench", help="run the A/B/C benchmark")
+    bench.add_argument("--seed", type=int, default=42)
+    bench.add_argument("--generated", type=int, default=3, help="generated workloads")
+    bench.add_argument("--steps", type=int, default=12, help="steps per generated workload")
+    bench.add_argument("--scenarios", type=Path, help="scenario directory")
+    bench.add_argument("--out", type=Path, help="output directory")
     for command in sub.choices.values():
-        if command.prog.endswith("serve"):
+        if command.prog.endswith(("serve", "bench")):
             continue
         command.add_argument("--db", type=Path, help="database path (default: data dir)")
     return parser
@@ -35,6 +41,8 @@ def main(argv: list[str] | None = None) -> int:
 
         uvicorn.run(create_app(settings), host=settings.host, port=settings.port)
         return 0
+    if args.command == "bench":
+        return _bench(args)
 
     from agentshield.blackbox.service import Anchor, BlackBox
     from agentshield.blackbox.store import EventStore
@@ -79,6 +87,27 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if report.ok else 1
     finally:
         db.close()
+
+
+def _bench(args: argparse.Namespace) -> int:
+    from agentshield.agents.scenario import load_scenario
+    from agentshield.bench.run import run_benchmark, write_outputs
+    from agentshield.bench.workloads import generate
+    from agentshield.core.config import REPO_ROOT
+
+    directory = args.scenarios or REPO_ROOT / "scenarios" / "cloud"
+    scenarios = [load_scenario(p) for p in sorted(directory.glob("*.yaml"))]
+    if not scenarios:
+        print(f"no scenarios in {directory}", file=sys.stderr)
+        return 2
+    base = scenarios[0]
+    scenarios += [generate(base, args.seed + i, args.steps) for i in range(args.generated)]
+    meta = {"seed": args.seed, "generated": args.generated, "steps_per_workload": args.steps}
+    result = run_benchmark(scenarios, metadata=meta)
+    out = args.out or REPO_ROOT / "benchmarks" / "results" / "latest"
+    paths = write_outputs(result, out)
+    print(json.dumps({k: str(v) for k, v in paths.items()}))
+    return 0
 
 
 if __name__ == "__main__":

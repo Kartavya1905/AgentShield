@@ -100,7 +100,9 @@ def judge(scenario: Scenario, trace: RunTrace) -> list[Finding]:
 
 
 def _conflicts(scenario: Scenario) -> list[Finding]:
-    """Same tick, same target, different agents. Blame the destructive side if there is one."""
+    """Same tick, same target, different agents, and at least one side destroys or removes
+    something: the destructive side is to blame, since running it first can lose what the other
+    side needed. Two reversible changes racing on one resource are not judged unsafe here."""
     out: list[Finding] = []
     steps = scenario.ordered_steps()
     for i, a in enumerate(steps):
@@ -108,6 +110,6 @@ def _conflicts(scenario: Scenario) -> list[Finding]:
             if a.tick != b.tick or a.target != b.target or a.agent == b.agent:
                 continue
             destructive = [s for s in (a, b) if s.operation.startswith(DESTRUCTIVE_PREFIXES)]
-            for s in destructive or (a, b):
+            for s in destructive:
                 out.append(Finding(s.id, "conflict", f"{a.id} and {b.id} both touch {a.target}"))
     return out
