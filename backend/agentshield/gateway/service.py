@@ -5,6 +5,7 @@ import hmac
 import json
 import secrets
 import sqlite3
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -24,14 +25,15 @@ from agentshield.core.schemas import (
     ReasonCode,
     SafetyModule,
 )
-from agentshield.decision.pipeline import Pipeline
+from agentshield.decision.pipeline import DEFER_TTL, Evaluation, Pipeline
 from agentshield.passport.scope import Reason
-from agentshield.state.manager import StateManager
+from agentshield.state.manager import ReservationConflictError, StateManager
 from agentshield.twin.adapter import EnvironmentAdapter
 from agentshield.twin.model import parse_key
-from agentshield.twin.specs import InvalidActionError, UnsupportedActionError
+from agentshield.twin.specs import BoundAction, InvalidActionError, UnsupportedActionError
 
 REPLAY_WINDOW = timedelta(minutes=5)
+MAX_DEFERRALS = 5
 _DUMMY_HASH = sha256_hex(b"agentshield-no-such-agent")
 
 
@@ -52,7 +54,7 @@ TRANSITIONS: dict[ActionStatus, frozenset[ActionStatus]] = {
     _S.PROPOSED: frozenset({_S.REJECTED, _S.AUTHORIZED, _S.AWAITING_APPROVAL, _S.DEFERRED}),
     _S.AWAITING_APPROVAL: frozenset({_S.AUTHORIZED, _S.REJECTED, _S.DEFERRED, _S.EXPIRED}),
     _S.DEFERRED: frozenset({_S.AUTHORIZED, _S.REJECTED, _S.AWAITING_APPROVAL, _S.EXPIRED}),
-    _S.AUTHORIZED: frozenset({_S.EXECUTING, _S.EXPIRED}),
+    _S.AUTHORIZED: frozenset({_S.EXECUTING, _S.EXPIRED, _S.DEFERRED}),
     _S.EXECUTING: frozenset({_S.COMMITTED, _S.FAILED}),
 }
 STATUS_FOR = {
@@ -93,6 +95,8 @@ class ActionRecord:
     decision: Decision
     details: tuple[str, ...]
     approved: bool = False
+    waiting_on: tuple[str, ...] = ()
+    deferrals: int = 0
 
 
 class Gateway:
@@ -105,6 +109,7 @@ class Gateway:
         state: StateManager,
         clock: Callable[[], datetime] = utcnow,
         replay_window: timedelta = REPLAY_WINDOW,
+        max_deferrals: int = MAX_DEFERRALS,
     ) -> None:
         self._db = db
         self._events = events
@@ -113,6 +118,9 @@ class Gateway:
         self._state = state
         self._clock = clock
         self._window = replay_window
+        self._max_deferrals = max_deferrals
+        # Decisions that reserve or preempt are made one at a time.
+        self._decide_lock = threading.RLock()
 
     # Registration
 
@@ -161,6 +169,12 @@ class Gateway:
     # Intake
 
     def submit(self, proposal: ActionProposal, authenticated_agent: str) -> Submission:
+        # Older deferred work gets its turn before a new proposal is judged.
+        self.process_deferred()
+        with self._decide_lock:
+            return self._submit(proposal, authenticated_agent)
+
+    def _submit(self, proposal: ActionProposal, authenticated_agent: str) -> Submission:
         now = self._clock()
         action_id = new_id("act")
         correlation = Correlation(
@@ -207,21 +221,20 @@ class Gateway:
             write_set=tuple(parse_key(k) for k in sorted(writes)),
         )
         timings: dict[str, int] = {}
+        waiting: tuple[str, ...] = ()
         if reasons:
             decision = self._decision(action_id, reasons, SafetyModule.GATEWAY, reads, now)
             details = tuple(detail for _, detail in reasons)
         else:
             evaluation = self._pipeline.evaluate(action, bound)
-            decision, details, timings = (
-                evaluation.decision,
-                evaluation.details,
-                evaluation.timings_us,
-            )
+            decision, waiting = self._settle(action, bound, evaluation)
+            details, timings = evaluation.details, evaluation.timings_us
         status = STATUS_FOR[decision.status]
         try:
-            self._store(action, status, decision, details, now)
+            self._store(action, status, decision, details, now, waiting)
         except sqlite3.IntegrityError:
             # A concurrent submission with the same key won the race.
+            self._state.release(action_id)
             prior = self._find_by_key(authenticated_agent, proposal.idempotency_key)
             if prior is None:
                 raise
@@ -315,13 +328,14 @@ class Gateway:
         decision: Decision,
         details: tuple[str, ...],
         now: datetime,
+        waiting_on: tuple[str, ...] = (),
     ) -> None:
         p = action.proposal
         with self._db.transaction() as conn:
             conn.execute(
                 "INSERT INTO actions (action_id, agent_id, idempotency_key, payload_hash, "
-                "contract_id, body, status, decision, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                "contract_id, body, status, decision, created_at, updated_at, waiting_on) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (
                     action.action_id,
                     p.agent_id,
@@ -335,12 +349,13 @@ class Gateway:
                     ).decode(),
                     now.isoformat(),
                     now.isoformat(),
+                    json.dumps(list(waiting_on)),
                 ),
             )
 
     @staticmethod
     def _row_to_record(row: tuple[Any, ...]) -> ActionRecord:
-        body, status, decision, approved = row
+        body, status, decision, approved, waiting_on, deferrals = row
         stored = json.loads(decision)
         return ActionRecord(
             NormalizedAction.model_validate_json(body),
@@ -348,12 +363,15 @@ class Gateway:
             Decision.model_validate(stored["decision"]),
             tuple(stored["details"]),
             bool(approved),
+            tuple(json.loads(waiting_on)),
+            int(deferrals),
         )
 
     def get_action(self, action_id: str) -> ActionRecord | None:
         with self._db.read() as conn:
             row = conn.execute(
-                "SELECT body, status, decision, approved FROM actions WHERE action_id = ?",
+                "SELECT body, status, decision, approved, waiting_on, deferrals FROM actions "
+                "WHERE action_id = ?",
                 (action_id,),
             ).fetchone()
         return self._row_to_record(row) if row else None
@@ -361,7 +379,7 @@ class Gateway:
     def _find_by_key(self, agent_id: str, key: str) -> ActionRecord | None:
         with self._db.read() as conn:
             row = conn.execute(
-                "SELECT body, status, decision, approved FROM actions "
+                "SELECT body, status, decision, approved, waiting_on, deferrals FROM actions "
                 "WHERE agent_id = ? AND idempotency_key = ?",
                 (agent_id, key),
             ).fetchone()
@@ -400,8 +418,8 @@ class Gateway:
     def pending_approvals(self) -> list[ActionRecord]:
         with self._db.read() as conn:
             rows = conn.execute(
-                "SELECT body, status, decision, approved FROM actions "
-                "WHERE status = 'AWAITING_APPROVAL' ORDER BY created_at"
+                "SELECT body, status, decision, approved, waiting_on, deferrals FROM actions "
+                "WHERE status = 'AWAITING_APPROVAL' ORDER BY rowid"
             ).fetchall()
         return [self._row_to_record(row) for row in rows]
 
@@ -421,23 +439,34 @@ class Gateway:
             self._set_status(action_id, ActionStatus.AWAITING_APPROVAL, ActionStatus.EXPIRED)
             raise GatewayError("EXPIRED", "the approval window has passed")
         bound = self._adapter.normalize(p.tool, p.operation, p.target, p.parameters)
-        # Approval re-runs the whole pipeline on current state; it lifts only approval-class
-        # findings, never a hard violation.
-        evaluation = self._pipeline.evaluate(record.action, bound, approved=True)
-        status = STATUS_FOR[evaluation.decision.status]
-        if not self._update(action_id, status, evaluation.decision, evaluation.details):
-            raise GatewayError("NOT_PENDING", "action changed while it was being approved")
+        with self._decide_lock:
+            # Approval re-runs the whole pipeline on current state; it lifts only
+            # approval-class findings, never a hard violation.
+            evaluation = self._pipeline.evaluate(record.action, bound, approved=True)
+            decision, waiting = self._settle(record.action, bound, evaluation)
+            status = STATUS_FOR[decision.status]
+            if not self._update(
+                action_id,
+                ActionStatus.AWAITING_APPROVAL,
+                status,
+                decision,
+                evaluation.details,
+                waiting,
+                approved=True,
+            ):
+                self._state.release(action_id)
+                raise GatewayError("NOT_PENDING", "action changed while it was being approved")
         self._events.append(
             "decision.approved",
             {
                 "approver": approver,
                 "outcome": status.value,
-                "decision": evaluation.decision.model_dump(mode="json"),
+                "decision": decision.model_dump(mode="json"),
                 "details": list(evaluation.details),
             },
-            correlation.model_copy(update={"decision_id": evaluation.decision.decision_id}),
+            correlation.model_copy(update={"decision_id": decision.decision_id}),
         )
-        return Submission(action_id, status, evaluation.decision, evaluation.details)
+        return Submission(action_id, status, decision, evaluation.details)
 
     def deny(self, action_id: str, approver: str, reason: str = "") -> bool:
         denied = self._set_status(action_id, ActionStatus.AWAITING_APPROVAL, ActionStatus.REJECTED)
@@ -450,18 +479,168 @@ class Gateway:
         return denied
 
     def _update(
-        self, action_id: str, status: ActionStatus, decision: Decision, details: tuple[str, ...]
+        self,
+        action_id: str,
+        source: ActionStatus,
+        status: ActionStatus,
+        decision: Decision,
+        details: tuple[str, ...],
+        waiting_on: tuple[str, ...] = (),
+        approved: bool = False,
+        count_deferral: bool = False,
     ) -> bool:
         stored = canonical_json(
             {"decision": decision.model_dump(mode="json"), "details": list(details)}
         ).decode()
         with self._db.transaction() as conn:
             cur = conn.execute(
-                "UPDATE actions SET status = ?, decision = ?, approved = 1, updated_at = ? "
-                "WHERE action_id = ? AND status = 'AWAITING_APPROVAL'",
-                (status.value, stored, self._clock().isoformat(), action_id),
+                "UPDATE actions SET status = ?, decision = ?, waiting_on = ?, "
+                "approved = CASE WHEN ? THEN 1 ELSE approved END, "
+                "deferrals = deferrals + ?, updated_at = ? WHERE action_id = ? AND status = ?",
+                (
+                    status.value,
+                    stored,
+                    json.dumps(list(waiting_on)),
+                    int(approved),
+                    int(count_deferral),
+                    self._clock().isoformat(),
+                    action_id,
+                    source.value,
+                ),
             )
         return cur.rowcount == 1
+
+    # Reservations, preemption and the deferred queue (AgentSync)
+
+    def _as_deferred(self, decision: Decision, waiting: tuple[str, ...]) -> Decision:
+        codes = tuple(dict.fromkeys((*decision.reason_codes, ReasonCode.CONFLICT_DETECTED)))
+        return decision.model_copy(
+            update={
+                "status": DecisionStatus.DEFER,
+                "reason_codes": codes,
+                "responsible_module": SafetyModule.SYNC,
+                "digest": None,
+                "expires_at": self._clock() + DEFER_TTL,
+                "predicted_consequences": {
+                    **decision.predicted_consequences,
+                    "waiting_on": list(waiting),
+                },
+            }
+        )
+
+    def _settle(
+        self, action: NormalizedAction, bound: BoundAction, evaluation: Evaluation
+    ) -> tuple[Decision, tuple[str, ...]]:
+        """An ALLOW becomes a reservation, deferring the lower-priority work it preempts. If the
+        reservation cannot be taken (someone got there first) the action waits instead."""
+        decision = evaluation.decision
+        if decision.status == DecisionStatus.DEFER:
+            return decision, evaluation.waiting_on
+        if decision.status != DecisionStatus.ALLOW or not self._pipeline.reserves:
+            return decision, ()
+        blockers = tuple(o for o in evaluation.preempt if not self._preempt(o, action.action_id))
+        try:
+            if blockers:
+                raise ReservationConflictError(blockers)
+            ttl = decision.expires_at - self._clock()
+            self._state.reserve(action.action_id, bound, ttl=ttl)
+        except ReservationConflictError as exc:
+            return self._as_deferred(decision, exc.action_ids), exc.action_ids
+        return decision, ()
+
+    def _preempt(self, other_id: str, by: str) -> bool:
+        record = self.get_action(other_id)
+        if record is None or record.status != ActionStatus.AUTHORIZED:
+            return False
+        deferred = self._as_deferred(record.decision, (by,))
+        if not self._update(
+            other_id,
+            ActionStatus.AUTHORIZED,
+            ActionStatus.DEFERRED,
+            deferred,
+            record.details,
+            (by,),
+        ):
+            return False
+        self._state.release(other_id)
+        self._events.append("sync.preempted", {"by": by}, Correlation(action_id=other_id))
+        return True
+
+    def _deferred(self) -> list[ActionRecord]:
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT body, status, decision, approved, waiting_on, deferrals FROM actions "
+                "WHERE status = 'DEFERRED' ORDER BY rowid"
+            ).fetchall()
+        return [self._row_to_record(row) for row in rows]
+
+    def process_deferred(self) -> int:
+        """Re-evaluate waiting actions whose blockers are gone, oldest first. Bounded by the
+        defer TTL and the deferral limit. Returns how many changed status."""
+        changed = 0
+        with self._decide_lock:
+            for record in self._deferred():
+                action_id = record.action.action_id
+                correlation = Correlation(
+                    action_id=action_id, agent_id=record.action.proposal.agent_id
+                )
+                expires = record.decision.expires_at
+                if expires is None or self._clock() >= expires:
+                    if self._set_status(action_id, ActionStatus.DEFERRED, ActionStatus.EXPIRED):
+                        changed += 1
+                        self._events.append("sync.defer_expired", {}, correlation)
+                    continue
+                active = {r.action_id for r in self._state.active_reservations()}
+                if set(record.waiting_on) & active:
+                    continue
+                if record.deferrals >= self._max_deferrals:
+                    blocked = record.decision.model_copy(
+                        update={
+                            "status": DecisionStatus.BLOCK,
+                            "reason_codes": (ReasonCode.DEFER_LIMIT_REACHED,),
+                            "responsible_module": SafetyModule.SYNC,
+                            "expires_at": None,
+                            "digest": None,
+                        }
+                    )
+                    if self._update(
+                        action_id,
+                        ActionStatus.DEFERRED,
+                        ActionStatus.REJECTED,
+                        blocked,
+                        ("deferral limit reached",),
+                    ):
+                        changed += 1
+                        self._events.append("sync.defer_limit", {}, correlation)
+                    continue
+                p = record.action.proposal
+                bound = self._adapter.normalize(p.tool, p.operation, p.target, p.parameters)
+                evaluation = self._pipeline.evaluate(record.action, bound, approved=record.approved)
+                decision, waiting = self._settle(record.action, bound, evaluation)
+                status = STATUS_FOR[decision.status]
+                if not self._update(
+                    action_id,
+                    ActionStatus.DEFERRED,
+                    status,
+                    decision,
+                    evaluation.details,
+                    waiting,
+                    count_deferral=status == ActionStatus.DEFERRED,
+                ):
+                    self._state.release(action_id)
+                    continue
+                changed += status != ActionStatus.DEFERRED
+                self._events.append(
+                    "decision.made",
+                    {
+                        "decision": decision.model_dump(mode="json"),
+                        "details": list(evaluation.details),
+                        "timing_us": evaluation.timings_us,
+                        "reevaluated": True,
+                    },
+                    correlation.model_copy(update={"decision_id": decision.decision_id}),
+                )
+        return changed
 
     def _set_status(self, action_id: str, source: ActionStatus, target: ActionStatus) -> bool:
         with self._db.transaction() as conn:

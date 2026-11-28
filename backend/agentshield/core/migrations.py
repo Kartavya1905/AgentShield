@@ -131,4 +131,11 @@ MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
         4,
         ("ALTER TABLE actions ADD COLUMN approved INTEGER NOT NULL DEFAULT 0",),
     ),
+    (
+        5,
+        (
+            "ALTER TABLE actions ADD COLUMN waiting_on TEXT NOT NULL DEFAULT '[]'",
+            "ALTER TABLE actions ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0",
+        ),
+    ),
 )

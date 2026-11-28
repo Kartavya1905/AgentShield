@@ -167,3 +167,30 @@ def test_approval_flow_over_the_api(ops):
     with pytest.raises(AgentShieldError) as err:
         ops.approve(blocked["action_id"])
     assert err.value.code == "NOT_PENDING"
+
+
+def test_agents_read_versions_and_stale_proposals_block(ops):
+    cost, contract = agent(ops, "cost")
+    seen = cost.get_resource("server:web-1")
+    assert seen["resource"]["status"] == "active" and seen["version"] >= 1
+    stale = cost.propose(
+        task_id="task-1",
+        contract_id=contract,
+        tool="cloud",
+        operation="stop_server",
+        target="server:web-1",
+        observed_state_version=seen["version"] + 5,
+    )
+    assert stale["decision"]["reason_codes"] == ["STALE_STATE"]
+    fresh = cost.propose(
+        task_id="task-1",
+        contract_id=contract,
+        tool="cloud",
+        operation="stop_server",
+        target="server:web-1",
+        observed_state_version=seen["version"],
+    )
+    assert fresh["status"] == "AUTHORIZED"
+    with pytest.raises(AgentShieldError) as err:
+        cost.get_resource("server:ghost")
+    assert err.value.status == 404

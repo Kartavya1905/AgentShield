@@ -64,6 +64,9 @@ class ActionSpec:
     completeness: EffectCompleteness = EffectCompleteness.KNOWN
     rollback_operation: str | None = None
     description: str = ""
+    # Conflict resolution: a pending action yields to a conflicting one with higher priority
+    # (protective work such as backups goes before destructive work on the same resource).
+    priority: int = 5
 
     @property
     def name(self) -> str:

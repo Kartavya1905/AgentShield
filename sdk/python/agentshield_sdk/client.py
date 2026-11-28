@@ -146,3 +146,6 @@ class AgentShieldClient:
     def deny(self, action_id: str, reason: str = "") -> bool:
         body = {"reason": reason}
         return self._call("POST", f"/actions/{action_id}/deny", "operator", body)["denied"]
+
+    def get_resource(self, resource_key: str) -> dict[str, Any]:
+        return self._call("GET", f"/resources/{resource_key}", "agent")

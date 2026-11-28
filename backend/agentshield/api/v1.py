@@ -184,3 +184,16 @@ def deny_action(
     action_id: str, body: DenyRequest, request: Request, operator: str = Depends(require_operator)
 ) -> dict:
     return {"denied": _rt(request).gateway.deny(action_id, operator, body.reason)}
+
+
+@router.get("/resources/{resource_key}")
+def get_resource(resource_key: str, request: Request, _: str = Depends(require_agent)) -> dict:
+    """Read-only view of committed state, so agents can send `observed_state_version`."""
+    state = _rt(request).state
+    resource = state.committed().get(resource_key)
+    if resource is None:
+        raise ApiError(404, "NOT_FOUND", "unknown resource")
+    return {
+        "resource": resource.model_dump(mode="json"),
+        "version": state.versions([resource_key])[resource_key],
+    }

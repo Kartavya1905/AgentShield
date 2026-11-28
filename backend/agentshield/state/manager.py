@@ -262,6 +262,11 @@ class StateManager:
             conflicts = self._conflicts(conn, reads, writes)
             if conflicts:
                 raise ReservationConflictError(conflicts)
+            # A deferred action that resumes takes a fresh reservation (and a fresh queue slot).
+            conn.execute(
+                f"DELETE FROM reservations WHERE action_id = ? AND status NOT IN {_ACTIVE}",  # noqa: S608 - constant
+                (action_id,),
+            )
             try:
                 conn.execute(
                     "INSERT INTO reservations (action_id, action, created_us, expires_us, status) "
@@ -303,9 +308,10 @@ class StateManager:
         if not clauses:
             return []
         rows = conn.execute(
-            "SELECT DISTINCT l.action_id FROM reservation_locks l "  # noqa: S608 - placeholders only
+            "SELECT l.action_id FROM reservation_locks l "  # noqa: S608 - placeholders only
             "JOIN reservations r ON r.action_id = l.action_id "
-            f"WHERE r.status IN {_ACTIVE} AND ({' OR '.join(clauses)}) ORDER BY l.action_id",
+            f"WHERE r.status IN {_ACTIVE} AND ({' OR '.join(clauses)}) "
+            "GROUP BY l.action_id ORDER BY MIN(r.seq)",
             params,
         )
         return [row[0] for row in rows]
@@ -379,11 +385,12 @@ class StateManager:
 
     # Predicted state
 
-    def projection(self, registry: ActionRegistry) -> Projection:
+    def projection(self, registry: ActionRegistry, exclude: Iterable[str] = ()) -> Projection:
         """Committed state plus the effects of active reservations, in reservation order."""
         with self._db.transaction() as conn:
             state = self._read_state(conn)
-            reservations = self._active(conn)
+            skip = set(exclude)
+            reservations = [r for r in self._active(conn) if r.action_id not in skip]
         applied: list[str] = []
         failed: list[tuple[str, tuple[str, ...]]] = []
         for res in reservations:

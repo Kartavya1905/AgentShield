@@ -35,6 +35,11 @@
 - D34 Deployments and other partly modelled actions need approval below HIGH risk and are blocked at HIGH and above; irreversible actions at CRITICAL risk need approval. Both thresholds are configurable and never default to allow.
 - D35 Approval re-runs the full pipeline on current state and can lift only approval-class findings; the approved flag is part of the decision digest.
 - D36 ALLOW decisions live 60 s and approval requests 15 min. Execution re-validates expiry, stored-action hash, resource versions, digest, authorization and (mode C) a fresh Sentinel prediction.
-- D37 M5 serializes final re-check through commit with one execution lock (correct, coarse). M6 adds reservations so concurrent work is judged at decision time.
+- D37 Final re-check through commit runs under one execution lock and judges committed state only, i.e. what actually exists. This is the safety guarantee; decision-time checks give early answers.
 - D38 After every execution the environment's report wins: drifted resources are adopted into committed state (versions bump) and an incident is recorded. Partial runs try adapter rollback and record an incident when none exists.
+- D39 Only ALLOWed (and executing) actions hold reservations; waiting and approval-pending actions hold none, so a waiting action is never waited on and deadlock cannot occur.
+- D40 At decision time an action must be safe on committed state and on committed state plus all other reservations. If only one view breaks an invariant, the action DEFERs on those reservations, since any pending action may still fail.
+- D41 Conflicts with pending work: write-write, read-write, write-read, or a write to something the other action's writes depend on (or that depends on them). A proposal preempts pending work only if every conflicting action has strictly lower priority and has not started; ties go to the earlier reservation.
+- D42 The deferred queue is FIFO by insertion, re-evaluated when a blocker's reservation ends (execution, expiry, preemption), bounded by a 5-minute defer TTL and 5 deferrals.
+- D43 `observed_state_version` refers to the target resource's version; a mismatch blocks (STALE_STATE) so the agent re-reads.
 - D16 `.kiro/` files written by Claude Code are labelled; real Kiro use is recorded only when the user performs it.

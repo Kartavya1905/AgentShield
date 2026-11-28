@@ -16,7 +16,8 @@ APPROVAL_CODES = frozenset(
         ReasonCode.INJECTION_SUSPECTED,
     }
 )
-DEFER_CODES = frozenset({ReasonCode.CONFLICT_DETECTED, ReasonCode.STALE_STATE})
+# Stale observations block (the agent must re-read); only conflicts wait.
+DEFER_CODES = frozenset({ReasonCode.CONFLICT_DETECTED})
 _SEVERITY = {
     DecisionStatus.ALLOW: 0,
     DecisionStatus.APPROVAL_REQUIRED: 1,

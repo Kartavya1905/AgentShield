@@ -9,6 +9,7 @@ from agentshield.core.schemas import DecisionStatus, ReasonCode
 from agentshield.decision.pipeline import SafetyMode
 from agentshield.gateway.service import ActionStatus
 from agentshield.sentinel.service import SentinelConfig
+from agentshield.twin.model import Delta
 from agentshield.twin.specs import RiskClass
 
 ALL_OPS = [
@@ -60,33 +61,57 @@ def test_tampered_stored_parameters_never_execute(env):
 
 
 def test_stale_decision_is_refused(env):
-    first = submit(env, "stop_server", "server:web-1")
-    second = submit(env, "terminate_server", "server:web-1")
-    assert execute(env, second).status == ActionStatus.COMMITTED
-    report = execute(env, first)
+    sub = submit(env, "stop_server", "server:web-1")
+    web1 = env.rt.state.committed().get("server:web-1")
+    # Another path changes web-1 after the decision (versions bump).
+    env.rt.state.adopt(
+        env.rt.state.committed().apply(
+            Delta(upserts=(web1.evolve(attributes={**web1.attributes, "cost": 11}),))
+        ),
+        ["server:web-1"],
+        "external",
+    )
+    report = execute(env, sub)
     assert report.status == ActionStatus.EXPIRED and "changed" in report.error
 
 
-def test_execution_recheck_catches_jointly_unsafe_decisions(env):
+def test_jointly_unsafe_proposals_wait_then_block(env):
     subs = [submit(env, "stop_server", f"server:web-{i}") for i in (1, 2, 3)]
-    assert all(s.decision.status == DecisionStatus.ALLOW for s in subs)
-    statuses = [execute(env, s).status for s in subs]
-    assert statuses == [ActionStatus.COMMITTED, ActionStatus.COMMITTED, ActionStatus.EXPIRED]
+    assert [s.status for s in subs] == [
+        ActionStatus.AUTHORIZED,
+        ActionStatus.AUTHORIZED,
+        ActionStatus.DEFERRED,
+    ]
+    assert subs[2].decision.reason_codes == (ReasonCode.CONFLICT_DETECTED,)
+    assert set(subs[2].decision.predicted_consequences["waiting_on"]) == {
+        subs[0].action_id,
+        subs[1].action_id,
+    }
+    for s in subs[:2]:
+        assert execute(env, s).status == ActionStatus.COMMITTED
+    final = env.rt.gateway.get_action(subs[2].action_id)
+    assert final.status == ActionStatus.REJECTED
+    assert ReasonCode.INVARIANT_VIOLATION in final.decision.reason_codes
     assert len(active_web(env)) == 2
 
 
 def test_concurrent_executions_cannot_jointly_break_invariants(env):
     subs = [submit(env, "stop_server", f"server:web-{i}") for i in (1, 2, 3, 4)]
+    authorized = [s for s in subs if s.status == ActionStatus.AUTHORIZED]
+    assert len(authorized) == 2
     results = []
     threads = [
-        threading.Thread(target=lambda s=s: results.append(execute(env, s).status)) for s in subs
+        threading.Thread(target=lambda s=s: results.append(execute(env, s).status))
+        for s in authorized
     ]
     for t in threads:
         t.start()
     for t in threads:
-        t.join()
-    assert sorted(results).count(ActionStatus.COMMITTED) == 2
+        t.join(timeout=30)
+    assert results == [ActionStatus.COMMITTED, ActionStatus.COMMITTED]
     assert len(active_web(env)) == 2
+    statuses = {env.rt.gateway.get_action(s.action_id).status for s in subs[2:]}
+    assert statuses == {ActionStatus.REJECTED}
     assert env.rt.state.committed() == env.rt.adapter.get_state()
 
 
