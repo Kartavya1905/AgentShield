@@ -15,4 +15,10 @@
 - D13 Canonical JSON: sorted keys, compact, UTF-8, finite numbers, string keys only. Signed and limit fields use integers. Event hashes are domain-separated.
 - D14 Identifiers are ASCII-only (`[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}`).
 - D15 Package `agentshield` under `backend/`; ports 8700 (API) and 3700 (UI).
+- D17 Effects return explicit `Delta`s; a delta touching keys outside the declared write set fails simulation, so conflict detection can trust write sets. Any effect exception fails closed.
+- D18 Deleting a resource drops its outgoing edges but keeps incoming ones; `dependencies_satisfied` detects the dangling dependency.
+- D19 Resource versions never reset (deletes, reloads and restores bump them), so old decisions always go stale.
+- D20 Reservation projection re-runs reserved actions on current committed state; reservations that no longer apply are reported, not silently dropped.
+- D21 Policy YAML: SafeLoader subclass that also rejects aliases and duplicate keys; policy version = hash of the parsed document. Unmeasurable attributes and evaluation errors count as hard violations.
+- D22 The adapter interface lives in `twin/adapter.py`; implementations live in `environments/`.
 - D16 `.kiro/` files written by Claude Code are labelled; real Kiro use is recorded only when the user performs it.

@@ -2,9 +2,11 @@ import sqlite3
 
 import pytest
 
+from agentshield.core.migrations import MIGRATIONS
+
 
 def test_migrate_is_idempotent(db):
-    assert db.migrate() == db.migrate() == 1
+    assert db.migrate() == db.migrate() == len(MIGRATIONS)
 
 
 def test_transaction_rolls_back_on_error(db):

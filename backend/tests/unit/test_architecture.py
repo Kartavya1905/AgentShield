@@ -1,0 +1,63 @@
+"""Static guards: module boundaries and banned dynamic-execution primitives."""
+
+import ast
+from pathlib import Path
+
+import agentshield
+
+PKG = Path(agentshield.__file__).parent
+
+
+def modules():
+    for path in sorted(PKG.rglob("*.py")):
+        rel = path.relative_to(PKG).as_posix()
+        yield rel, ast.parse(path.read_text(encoding="utf-8"), filename=rel)
+
+
+def imports(tree):
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            assert node.level == 0, "use absolute imports"
+            yield node.module or ""
+
+
+def test_core_imports_only_core():
+    for rel, tree in modules():
+        if rel.startswith("core/"):
+            bad = [
+                m
+                for m in imports(tree)
+                if m.startswith("agentshield.") and not m.startswith("agentshield.core")
+            ]
+            assert not bad, f"{rel} imports {bad}"
+
+
+def test_only_environments_import_environments():
+    for rel, tree in modules():
+        if not rel.startswith("environments/"):
+            bad = [m for m in imports(tree) if m.startswith("agentshield.environments")]
+            assert not bad, f"{rel} imports {bad}"
+
+
+BANNED_CALLS = {"eval", "exec", "compile", "__import__"}
+BANNED_MODULES = {"pickle", "marshal", "shelve", "subprocess"}
+
+
+def test_no_dynamic_code_execution():
+    for rel, tree in modules():
+        for module in imports(tree):
+            assert module.split(".")[0] not in BANNED_MODULES, f"{rel} imports {module}"
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            func = node.func
+            if isinstance(func, ast.Name):
+                assert func.id not in BANNED_CALLS, f"{rel} calls {func.id}"
+            if isinstance(func, ast.Attribute):
+                owner = func.value.id if isinstance(func.value, ast.Name) else ""
+                assert (owner, func.attr) != ("os", "system"), f"{rel} calls os.system"
+                if (owner, func.attr) in {("yaml", "load"), ("yaml", "load_all")}:
+                    loader = {k.arg: k.value for k in node.keywords}.get("Loader")
+                    assert isinstance(loader, ast.Name) and loader.id == "_StrictLoader", rel

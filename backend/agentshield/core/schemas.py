@@ -22,6 +22,10 @@ MAX_EVENT_PAYLOAD_BYTES = 262_144
 
 # ASCII-only: blocks Unicode lookalikes, path separators and whitespace in identifiers.
 Identifier = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_.:\-]{0,127}$")]
+TypeName = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
+ResourceKey = Annotated[
+    str, StringConstraints(pattern=r"^[a-z][a-z0-9_]{0,63}:[A-Za-z0-9][A-Za-z0-9_.:\-]{0,127}$")
+]
 Selector = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9*][A-Za-z0-9_.:*\-]{0,127}$")]
 EventType = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*){1,4}$")]
 Hex64 = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
@@ -116,8 +120,12 @@ class ReasonCode(StrEnum):
 
 
 class ResourceRef(StrictModel):
-    resource_type: Identifier
+    resource_type: TypeName
     resource_id: Identifier
+
+    @property
+    def key(self) -> str:
+        return f"{self.resource_type}:{self.resource_id}"
 
 
 class ProvenanceRef(StrictModel):

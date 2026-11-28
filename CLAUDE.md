@@ -5,7 +5,7 @@ Runtime safety middleware for AI agents (Kiroween 2026, Frankenstein). Plan: doc
 ## Commands (Windows, from `backend/`)
 - Setup: `py -3.12 -m venv .venv` then `.venv\Scripts\python -m pip install -e ".[dev]"`
 - Test: `.venv\Scripts\python -m pytest` (run targeted tests first)
-- Lint: `.venv\Scripts\python -m ruff check .`
+- Lint: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m ruff format .`
 - Serve: `.venv\Scripts\agentshield serve` (127.0.0.1:8700). Frontend port: 3700.
 
 ## Rules
