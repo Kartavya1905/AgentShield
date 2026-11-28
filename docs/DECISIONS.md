@@ -31,4 +31,10 @@
 - D30 Agents authenticate with `X-AgentShield-Agent` + bearer credential (hash stored). Identity mismatch, unknown agents and idempotency-key conflicts are refused without storing anything under the claimed identity; same key + same payload returns the stored result.
 - D31 The API and CLI are composition roots and may import environments; safety modules may not. The served environment is the cloud simulator loaded from `AGENTSHIELD_TOPOLOGY`; its in-memory state resets on restart (reconciliation reports the drift).
 - D32 SDK agent clients never inherit the operator token.
+- D33 Sentinel blocks only violations that are new or changed relative to the projected state, so an already degraded environment can still be repaired.
+- D34 Deployments and other partly modelled actions need approval below HIGH risk and are blocked at HIGH and above; irreversible actions at CRITICAL risk need approval. Both thresholds are configurable and never default to allow.
+- D35 Approval re-runs the full pipeline on current state and can lift only approval-class findings; the approved flag is part of the decision digest.
+- D36 ALLOW decisions live 60 s and approval requests 15 min. Execution re-validates expiry, stored-action hash, resource versions, digest, authorization and (mode C) a fresh Sentinel prediction.
+- D37 M5 serializes final re-check through commit with one execution lock (correct, coarse). M6 adds reservations so concurrent work is judged at decision time.
+- D38 After every execution the environment's report wins: drifted resources are adopted into committed state (versions bump) and an incident is recorded. Partial runs try adapter rollback and record an incident when none exists.
 - D16 `.kiro/` files written by Claude Code are labelled; real Kiro use is recorded only when the user performs it.

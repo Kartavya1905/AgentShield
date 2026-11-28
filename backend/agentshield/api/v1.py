@@ -143,4 +143,44 @@ def execute_action(action_id: str, request: Request, agent: str = Depends(requir
         "status": report.status.value,
         "error": report.error,
         "drift": [list(d) for d in report.drift],
+        "reasons": list(report.reasons),
     }
+
+
+class DenyRequest(StrictModel):
+    reason: Annotated[str, StringConstraints(max_length=500)] = ""
+
+
+@router.get("/approvals")
+def pending_approvals(request: Request, _: str = Depends(require_operator)) -> dict:
+    pending = []
+    for record in _rt(request).gateway.pending_approvals():
+        p = record.action.proposal
+        pending.append(
+            {
+                "action_id": record.action.action_id,
+                "agent_id": p.agent_id,
+                "operation": p.operation,
+                "target": p.target.key,
+                "decision": record.decision.model_dump(mode="json"),
+                "details": list(record.details),
+            }
+        )
+    return {"pending": pending}
+
+
+@router.post("/actions/{action_id}/approve")
+def approve_action(
+    action_id: str, request: Request, operator: str = Depends(require_operator)
+) -> dict:
+    try:
+        return _submission(_rt(request).gateway.approve(action_id, operator))
+    except GatewayError as exc:
+        raise ApiError(409, exc.code, str(exc)) from exc
+
+
+@router.post("/actions/{action_id}/deny")
+def deny_action(
+    action_id: str, body: DenyRequest, request: Request, operator: str = Depends(require_operator)
+) -> dict:
+    return {"denied": _rt(request).gateway.deny(action_id, operator, body.reason)}

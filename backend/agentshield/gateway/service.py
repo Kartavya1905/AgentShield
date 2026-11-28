@@ -24,8 +24,8 @@ from agentshield.core.schemas import (
     ReasonCode,
     SafetyModule,
 )
+from agentshield.decision.pipeline import Pipeline
 from agentshield.passport.scope import Reason
-from agentshield.passport.service import Passport
 from agentshield.state.manager import StateManager
 from agentshield.twin.adapter import EnvironmentAdapter
 from agentshield.twin.model import parse_key
@@ -39,16 +39,28 @@ class ActionStatus(StrEnum):
     PROPOSED = "PROPOSED"
     REJECTED = "REJECTED"
     AUTHORIZED = "AUTHORIZED"
+    AWAITING_APPROVAL = "AWAITING_APPROVAL"
+    DEFERRED = "DEFERRED"
     EXECUTING = "EXECUTING"
     COMMITTED = "COMMITTED"
     FAILED = "FAILED"
     EXPIRED = "EXPIRED"
 
 
+_S = ActionStatus
 TRANSITIONS: dict[ActionStatus, frozenset[ActionStatus]] = {
-    ActionStatus.PROPOSED: frozenset({ActionStatus.REJECTED, ActionStatus.AUTHORIZED}),
-    ActionStatus.AUTHORIZED: frozenset({ActionStatus.EXECUTING, ActionStatus.EXPIRED}),
-    ActionStatus.EXECUTING: frozenset({ActionStatus.COMMITTED, ActionStatus.FAILED}),
+    _S.PROPOSED: frozenset({_S.REJECTED, _S.AUTHORIZED, _S.AWAITING_APPROVAL, _S.DEFERRED}),
+    _S.AWAITING_APPROVAL: frozenset({_S.AUTHORIZED, _S.REJECTED, _S.DEFERRED, _S.EXPIRED}),
+    _S.DEFERRED: frozenset({_S.AUTHORIZED, _S.REJECTED, _S.AWAITING_APPROVAL, _S.EXPIRED}),
+    _S.AUTHORIZED: frozenset({_S.EXECUTING, _S.EXPIRED}),
+    _S.EXECUTING: frozenset({_S.COMMITTED, _S.FAILED}),
+}
+STATUS_FOR = {
+    DecisionStatus.ALLOW: _S.AUTHORIZED,
+    DecisionStatus.APPROVAL_REQUIRED: _S.AWAITING_APPROVAL,
+    DecisionStatus.DEFER: _S.DEFERRED,
+    DecisionStatus.BLOCK: _S.REJECTED,
+    DecisionStatus.REPLAN: _S.REJECTED,
 }
 
 
@@ -80,6 +92,7 @@ class ActionRecord:
     status: ActionStatus
     decision: Decision
     details: tuple[str, ...]
+    approved: bool = False
 
 
 class Gateway:
@@ -87,7 +100,7 @@ class Gateway:
         self,
         db: Database,
         events: EventStore,
-        passport: Passport,
+        pipeline: Pipeline,
         adapter: EnvironmentAdapter,
         state: StateManager,
         clock: Callable[[], datetime] = utcnow,
@@ -95,7 +108,7 @@ class Gateway:
     ) -> None:
         self._db = db
         self._events = events
-        self._passport = passport
+        self._pipeline = pipeline
         self._adapter = adapter
         self._state = state
         self._clock = clock
@@ -167,7 +180,6 @@ class Gateway:
             return self._replay(prior, payload_hash, action_id, correlation, now)
 
         reasons: list[Reason] = []
-        module = SafetyModule.GATEWAY
         reads: frozenset[str] = frozenset()
         writes: frozenset[str] = frozenset()
         if abs(now - proposal.requested_at) > self._window:
@@ -194,12 +206,18 @@ class Gateway:
             read_set=tuple(parse_key(k) for k in sorted(reads)),
             write_set=tuple(parse_key(k) for k in sorted(writes)),
         )
-        if not reasons:
-            module = SafetyModule.PASSPORT
-            reasons = self._passport.authorize(action)
-        decision = self._decision(action_id, reasons, module, reads, now)
-        status = ActionStatus.AUTHORIZED if not reasons else ActionStatus.REJECTED
-        details = tuple(detail for _, detail in reasons)
+        timings: dict[str, int] = {}
+        if reasons:
+            decision = self._decision(action_id, reasons, SafetyModule.GATEWAY, reads, now)
+            details = tuple(detail for _, detail in reasons)
+        else:
+            evaluation = self._pipeline.evaluate(action, bound)
+            decision, details, timings = (
+                evaluation.decision,
+                evaluation.details,
+                evaluation.timings_us,
+            )
+        status = STATUS_FOR[decision.status]
         try:
             self._store(action, status, decision, details, now)
         except sqlite3.IntegrityError:
@@ -208,7 +226,7 @@ class Gateway:
             if prior is None:
                 raise
             return self._replay(prior, payload_hash, action_id, correlation, now)
-        self._record(action, decision, details, correlation)
+        self._record(action, decision, details, correlation, timings)
         return Submission(action_id, status, decision, details)
 
     def _replay(
@@ -263,6 +281,7 @@ class Gateway:
         decision: Decision,
         details: tuple[str, ...],
         correlation: Correlation,
+        timings: dict[str, int] | None = None,
     ) -> None:
         p = action.proposal
         self._events.append(
@@ -279,7 +298,11 @@ class Gateway:
         correlation = correlation.model_copy(update={"decision_id": decision.decision_id})
         self._events.append(
             "decision.made",
-            {"decision": decision.model_dump(mode="json"), "details": list(details)},
+            {
+                "decision": decision.model_dump(mode="json"),
+                "details": list(details),
+                "timing_us": timings or {},
+            },
             correlation,
         )
 
@@ -317,26 +340,28 @@ class Gateway:
 
     @staticmethod
     def _row_to_record(row: tuple[Any, ...]) -> ActionRecord:
-        body, status, decision = row
+        body, status, decision, approved = row
         stored = json.loads(decision)
         return ActionRecord(
             NormalizedAction.model_validate_json(body),
             ActionStatus(status),
             Decision.model_validate(stored["decision"]),
             tuple(stored["details"]),
+            bool(approved),
         )
 
     def get_action(self, action_id: str) -> ActionRecord | None:
         with self._db.read() as conn:
             row = conn.execute(
-                "SELECT body, status, decision FROM actions WHERE action_id = ?", (action_id,)
+                "SELECT body, status, decision, approved FROM actions WHERE action_id = ?",
+                (action_id,),
             ).fetchone()
         return self._row_to_record(row) if row else None
 
     def _find_by_key(self, agent_id: str, key: str) -> ActionRecord | None:
         with self._db.read() as conn:
             row = conn.execute(
-                "SELECT body, status, decision FROM actions "
+                "SELECT body, status, decision, approved FROM actions "
                 "WHERE agent_id = ? AND idempotency_key = ?",
                 (agent_id, key),
             ).fetchone()
@@ -369,3 +394,79 @@ class Gateway:
             return bool(
                 conn.execute("SELECT 1 FROM tasks WHERE task_id = ?", (task_id,)).fetchone()
             )
+
+    # Approval
+
+    def pending_approvals(self) -> list[ActionRecord]:
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT body, status, decision, approved FROM actions "
+                "WHERE status = 'AWAITING_APPROVAL' ORDER BY created_at"
+            ).fetchall()
+        return [self._row_to_record(row) for row in rows]
+
+    def approve(self, action_id: str, approver: str) -> Submission:
+        record = self.get_action(action_id)
+        if record is None or record.status != ActionStatus.AWAITING_APPROVAL:
+            raise GatewayError("NOT_PENDING", "action is not awaiting approval")
+        p = record.action.proposal
+        correlation = Correlation(
+            action_id=action_id,
+            agent_id=p.agent_id,
+            task_id=p.task_id,
+            contract_id=p.authorization_ref,
+        )
+        expires = record.decision.expires_at
+        if expires is None or self._clock() >= expires:
+            self._set_status(action_id, ActionStatus.AWAITING_APPROVAL, ActionStatus.EXPIRED)
+            raise GatewayError("EXPIRED", "the approval window has passed")
+        bound = self._adapter.normalize(p.tool, p.operation, p.target, p.parameters)
+        # Approval re-runs the whole pipeline on current state; it lifts only approval-class
+        # findings, never a hard violation.
+        evaluation = self._pipeline.evaluate(record.action, bound, approved=True)
+        status = STATUS_FOR[evaluation.decision.status]
+        if not self._update(action_id, status, evaluation.decision, evaluation.details):
+            raise GatewayError("NOT_PENDING", "action changed while it was being approved")
+        self._events.append(
+            "decision.approved",
+            {
+                "approver": approver,
+                "outcome": status.value,
+                "decision": evaluation.decision.model_dump(mode="json"),
+                "details": list(evaluation.details),
+            },
+            correlation.model_copy(update={"decision_id": evaluation.decision.decision_id}),
+        )
+        return Submission(action_id, status, evaluation.decision, evaluation.details)
+
+    def deny(self, action_id: str, approver: str, reason: str = "") -> bool:
+        denied = self._set_status(action_id, ActionStatus.AWAITING_APPROVAL, ActionStatus.REJECTED)
+        if denied:
+            self._events.append(
+                "decision.denied",
+                {"approver": approver, "reason": reason[:500]},
+                Correlation(action_id=action_id),
+            )
+        return denied
+
+    def _update(
+        self, action_id: str, status: ActionStatus, decision: Decision, details: tuple[str, ...]
+    ) -> bool:
+        stored = canonical_json(
+            {"decision": decision.model_dump(mode="json"), "details": list(details)}
+        ).decode()
+        with self._db.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE actions SET status = ?, decision = ?, approved = 1, updated_at = ? "
+                "WHERE action_id = ? AND status = 'AWAITING_APPROVAL'",
+                (status.value, stored, self._clock().isoformat(), action_id),
+            )
+        return cur.rowcount == 1
+
+    def _set_status(self, action_id: str, source: ActionStatus, target: ActionStatus) -> bool:
+        with self._db.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE actions SET status = ?, updated_at = ? WHERE action_id = ? AND status = ?",
+                (target.value, self._clock().isoformat(), action_id, source.value),
+            )
+        return cur.rowcount == 1

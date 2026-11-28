@@ -57,6 +57,7 @@ class Violation:
     severity: Severity
     message: str
     resources: tuple[str, ...] = ()
+    rule_kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -94,7 +95,9 @@ class PolicySet:
                     Violation(inv.id, "hard", f"evaluation error: {type(exc).__name__}")
                 )
                 continue
-            violations.extend(Violation(inv.id, inv.severity, msg, res) for msg, res in findings)
+            violations.extend(
+                Violation(inv.id, inv.severity, msg, res, inv.rule.kind) for msg, res in findings
+            )
         return violations
 
 

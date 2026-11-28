@@ -134,3 +134,15 @@ class AgentShieldClient:
 
     def execute(self, action_id: str) -> dict[str, Any]:
         return self._call("POST", f"/actions/{action_id}/execute", "agent")
+
+    # Approvals (operator)
+
+    def pending_approvals(self) -> list[dict[str, Any]]:
+        return self._call("GET", "/approvals", "operator")["pending"]
+
+    def approve(self, action_id: str) -> dict[str, Any]:
+        return self._call("POST", f"/actions/{action_id}/approve", "operator")
+
+    def deny(self, action_id: str, reason: str = "") -> bool:
+        body = {"reason": reason}
+        return self._call("POST", f"/actions/{action_id}/deny", "operator", body)["denied"]

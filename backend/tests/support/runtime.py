@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 
 from agentshield.core.db import Database
 from agentshield.core.schemas import ActionProposal
+from agentshield.decision.pipeline import SafetyMode
 from agentshield.environments.cloud.adapter import CloudAdapter
 from agentshield.passport.keys import Issuer
 from agentshield.passport.service import ContractRequest
@@ -20,11 +21,11 @@ class Clock:
         self.now += timedelta(**delta)
 
 
-def make_runtime(state, clock=None):
+def make_runtime(state, clock=None, mode=SafetyMode.FULL, **kwargs):
     clock = clock or Clock()
-    return Runtime.create(
-        Database(":memory:"), CloudAdapter(state), Issuer.ephemeral(), clock
-    ), clock
+    adapter = CloudAdapter(state)
+    rt = Runtime.create(Database(":memory:"), adapter, Issuer.ephemeral(), clock, mode, **kwargs)
+    return rt, clock
 
 
 def proposal(
@@ -56,9 +57,9 @@ def contract_request(agent, task, operations, scope, **extra):
     )
 
 
-def scenario_runtime(scenario):
+def scenario_runtime(scenario, mode=SafetyMode.FULL):
     """Runtime with every scenario agent registered and holding a contract for its scope."""
-    rt, clock = make_runtime(scenario.initial_state())
+    rt, clock = make_runtime(scenario.initial_state(), mode=mode)
     task = rt.gateway.register_task(scenario.description, task_id=f"task-{scenario.scenario}")
     contracts = {}
     for agent in scenario.agents:

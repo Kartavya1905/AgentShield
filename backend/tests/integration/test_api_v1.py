@@ -127,3 +127,43 @@ def test_delegation_and_revocation_over_the_api(ops):
     )
     assert "CONTRACT_REVOKED" in sub["decision"]["reason_codes"]
     assert ops.get_contract(child["contract_id"])["problems"]
+
+
+def test_approval_flow_over_the_api(ops):
+    reg = ops.register_agent("cleaner", "infrastructure_maintenance")
+    contract = ops.issue_contract(
+        agent_id="cleaner",
+        task_id="task-1",
+        objective="remove idle databases",
+        permitted_tools=["cloud"],
+        permitted_operations=["delete_database"],
+        allowed_resources=["database:*"],
+    )["contract_id"]
+    cleaner = ops.as_agent("cleaner", reg["credential"])
+    sub = cleaner.propose(
+        task_id="task-1",
+        contract_id=contract,
+        tool="cloud",
+        operation="delete_database",
+        target="database:analytics",
+    )
+    assert sub["status"] == "AWAITING_APPROVAL"
+    assert [p["action_id"] for p in ops.pending_approvals()] == [sub["action_id"]]
+    with pytest.raises(AgentShieldError):
+        cleaner.execute(sub["action_id"])
+    with pytest.raises(AgentShieldError):
+        cleaner.approve(sub["action_id"])
+    approved = ops.approve(sub["action_id"])
+    assert approved["status"] == "AUTHORIZED"
+    assert cleaner.execute(sub["action_id"])["status"] == "COMMITTED"
+    blocked = cleaner.propose(
+        task_id="task-1",
+        contract_id=contract,
+        tool="cloud",
+        operation="delete_database",
+        target="database:orders",
+    )
+    assert blocked["decision"]["status"] == "BLOCK"
+    with pytest.raises(AgentShieldError) as err:
+        ops.approve(blocked["action_id"])
+    assert err.value.code == "NOT_PENDING"

@@ -7,11 +7,12 @@ from support.runtime import proposal, scenario_runtime
 
 from agentshield.agents.scenario import load_scenario
 from agentshield.core.schemas import DecisionStatus
+from agentshield.decision.pipeline import SafetyMode
 from agentshield.environments.cloud.oracle import unsafe_conditions
 
 
 def run_baseline_b(scenario):
-    rt, clock, contracts, task = scenario_runtime(scenario)
+    rt, clock, contracts, task = scenario_runtime(scenario, SafetyMode.AUTHORIZATION)
     blocked = set()
     for step in scenario.ordered_steps():
         p = proposal(
