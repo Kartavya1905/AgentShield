@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 
+from agentshield.blackbox.service import BlackBox
 from agentshield.blackbox.store import EventStore
 from agentshield.core.db import Database
 from agentshield.core.ids import utcnow
@@ -34,6 +35,7 @@ class Runtime:
     sentinel: Sentinel
     policies: PolicyRegistry
     immune: AgentImmune
+    blackbox: BlackBox
 
     @classmethod
     def create(
@@ -48,7 +50,7 @@ class Runtime:
     ) -> "Runtime":
         db.migrate()
         events = EventStore(db)
-        state = StateManager(db, clock)
+        state = StateManager(db, clock, events)
         if not state.committed().resources:
             state.load(adapter.discover())
         policies = PolicyRegistry()
@@ -79,4 +81,5 @@ class Runtime:
             sentinel,
             policies,
             immune,
+            BlackBox(events, issuer, clock),
         )

@@ -1,4 +1,5 @@
-"""Baseline redaction applied before events are hashed and stored. Extended in M9."""
+"""Redaction applied before events are hashed and stored. Pattern-based, so it reduces but
+cannot rule out leaks; the stronger control is not logging content in the first place."""
 
 import re
 from typing import Any
@@ -12,6 +13,11 @@ _SENSITIVE_KEY = re.compile(
 _SENSITIVE_VALUE = (
     re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"),
     re.compile(r"\bBearer\s+[A-Za-z0-9._~+/=-]{8,}", re.IGNORECASE),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),  # AWS access key id
+    re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"),  # GitHub token
+    re.compile(r"\bsk-[A-Za-z0-9_-]{20,}\b"),  # common API secret key shape
+    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),  # JWT
+    re.compile(r"(password|passwd|secret|token|api[_-]?key)\s*[=:]\s*\S+", re.IGNORECASE),
 )
 
 

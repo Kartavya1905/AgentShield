@@ -6,15 +6,18 @@ computed in memory and never written back.
 """
 
 import json
+import re
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any, Literal
 
+from agentshield.blackbox.store import EventStore
 from agentshield.core.canonical import canonical_json
 from agentshield.core.db import Database
 from agentshield.core.ids import new_id, utcnow
+from agentshield.core.schemas import Correlation
 from agentshield.twin.engine import simulate_action
 from agentshield.twin.graph import validate_state
 from agentshield.twin.model import Delta, EnvironmentState, Relationship, Resource, StateError
@@ -26,6 +29,7 @@ from agentshield.twin.specs import (
 )
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:\-]{0,127}")
 _ACTIVE = "('active', 'executing')"
 
 
@@ -87,9 +91,17 @@ class Drift:
 
 
 class StateManager:
-    def __init__(self, db: Database, clock: Callable[[], datetime] = utcnow) -> None:
+    def __init__(
+        self,
+        db: Database,
+        clock: Callable[[], datetime] = utcnow,
+        events: EventStore | None = None,
+    ) -> None:
         self._db = db
         self._clock = clock
+        # When set, every committed transition is also written to the hash chain, in the same
+        # transaction, so replay can rebuild state from tamper-evident records alone.
+        self._events = events
 
     # Committed state
 
@@ -217,6 +229,21 @@ class StateManager:
                 self._clock().isoformat(),
             ),
         )
+        if self._events is not None:
+            self._events.append_in(
+                conn,
+                "state.transition",
+                {
+                    "kind": kind,
+                    "action_id": action_id,
+                    "delta": delta.model_dump(mode="json") if delta else None,
+                    "state": post.to_dict() if kind == "load" else None,
+                    "pre_hash": pre_hash,
+                    "post_hash": post_hash,
+                    "global_version": global_version,
+                },
+                Correlation(action_id=action_id) if _ID.fullmatch(action_id) else Correlation(),
+            )
         return CommitResult(global_version, self._versions(conn, touched), pre_hash, post_hash)
 
     def history(self, after_seq: int = 0, limit: int = 100) -> list[dict[str, Any]]:

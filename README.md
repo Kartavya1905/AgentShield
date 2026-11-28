@@ -9,12 +9,20 @@ Status: early development (see docs/PROGRESS.md). Guarantees are limited to the 
 ```powershell
 cd backend
 py -3.12 -m venv .venv
-.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m pip install -e ".[dev]" -e ..\sdk\python
 .venv\Scripts\python -m pytest
 .venv\Scripts\agentshield serve
 ```
 
-The API listens on http://127.0.0.1:8700 (`/api/v1/health`). The first start writes an operator token to `backend/data/operator.token`. Verify the event log with `.venv\Scripts\agentshield verify-log`.
+The API listens on http://127.0.0.1:8700 (`/api/v1/health`). The first start writes an operator token to `backend/data/operator.token` and an issuer key to `backend/data/issuer.key`.
+
+Audit tools (from `backend/`):
+
+```powershell
+.venv\Scripts\agentshield verify-log --anchors data\anchors.jsonl
+.venv\Scripts\agentshield replay
+.venv\Scripts\agentshield counterfactual --mode B
+```
 
 ## Kiro
 

@@ -78,3 +78,10 @@ def test_no_dynamic_code_execution():
                 if (owner, func.attr) in {("yaml", "load"), ("yaml", "load_all")}:
                     loader = {k.arg: k.value for k in node.keywords}.get("Loader")
                     assert isinstance(loader, ast.Name) and loader.id == "_StrictLoader", rel
+
+
+def test_replay_cannot_reach_an_environment():
+    """Replay is pure state computation; it must not be able to execute anything."""
+    [(_, tree)] = [(rel, tree) for rel, tree in modules() if rel == "blackbox/replay.py"]
+    internal = {m for m in imports(tree) if m.startswith("agentshield")}
+    assert internal <= {"agentshield.blackbox.store", "agentshield.twin.model"}, internal
