@@ -7,10 +7,13 @@ from datetime import datetime
 from agentshield.blackbox.store import EventStore
 from agentshield.core.db import Database
 from agentshield.core.ids import utcnow
+from agentshield.decision.pipeline import Pipeline, SafetyMode
 from agentshield.execution.gateway import ExecutionGateway
 from agentshield.gateway.service import Gateway
 from agentshield.passport.keys import Issuer
 from agentshield.passport.service import Passport
+from agentshield.policy.registry import PolicyRegistry
+from agentshield.sentinel.service import Sentinel, SentinelConfig
 from agentshield.state.manager import StateManager
 from agentshield.twin.adapter import EnvironmentAdapter
 
@@ -24,6 +27,9 @@ class Runtime:
     gateway: Gateway
     execution: ExecutionGateway
     adapter: EnvironmentAdapter
+    pipeline: Pipeline
+    sentinel: Sentinel
+    policies: PolicyRegistry
 
     @classmethod
     def create(
@@ -32,13 +38,25 @@ class Runtime:
         adapter: EnvironmentAdapter,
         issuer: Issuer,
         clock: Callable[[], datetime] = utcnow,
+        mode: SafetyMode = SafetyMode.FULL,
+        sentinel_config: SentinelConfig | None = None,
     ) -> "Runtime":
         db.migrate()
         events = EventStore(db)
         state = StateManager(db, clock)
         if not state.committed().resources:
             state.load(adapter.discover())
+        policies = PolicyRegistry()
+        for text in adapter.default_policies():
+            policy_set = policies.load(text)
+            state.record_policy_version(
+                policy_set.name, policy_set.version, policy_set.document.model_dump(mode="json")
+            )
         passport = Passport(db, events, issuer, clock)
-        gateway = Gateway(db, events, passport, adapter, state, clock)
-        execution = ExecutionGateway(events, gateway, passport, adapter, state, clock)
-        return cls(db, events, state, passport, gateway, execution, adapter)
+        sentinel = Sentinel(state, adapter.registry, policies, sentinel_config)
+        pipeline = Pipeline(passport, sentinel, state, mode, clock)
+        gateway = Gateway(db, events, pipeline, adapter, state, clock)
+        execution = ExecutionGateway(events, gateway, pipeline, adapter, state, clock)
+        return cls(
+            db, events, state, passport, gateway, execution, adapter, pipeline, sentinel, policies
+        )

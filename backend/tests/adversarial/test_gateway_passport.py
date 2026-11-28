@@ -137,7 +137,7 @@ def test_revocation_after_authorization_stops_execution(env):
     before = committed_hash(env)
     env.rt.passport.revoke(env.contract, "operator stop")
     report = env.rt.execution.execute(sub.action_id, "cost")
-    assert report.status == ActionStatus.FAILED and committed_hash(env) == before
+    assert report.status == ActionStatus.EXPIRED and committed_hash(env) == before
     assert env.rt.adapter.get_state().get("server:web-1").status == "active"
 
 
@@ -172,7 +172,7 @@ def test_limits_hold_under_racing_executions(env):
     b = submit(env, contract=limited.contract_id, target="server:web-2")
     assert a.decision.status == b.decision.status == DecisionStatus.ALLOW
     assert env.rt.execution.execute(a.action_id, "cost").status == ActionStatus.COMMITTED
-    assert env.rt.execution.execute(b.action_id, "cost").status == ActionStatus.FAILED
+    assert env.rt.execution.execute(b.action_id, "cost").status == ActionStatus.EXPIRED
     assert env.rt.state.committed().get("server:web-2").status == "active"
     assert (
         ReasonCode.LIMIT_EXCEEDED in submit(env, contract=limited.contract_id).decision.reason_codes

@@ -18,3 +18,5 @@
 - The event log is tamper-evident; truncation is detected only against an exported anchor.
 - No atomicity beyond the simulated adapters; multi-file software edits use a journal, not a transaction.
 - Operator token file permissions are best-effort on Windows.
+- Execution is serialized by one in-process lock; running several AgentShield processes against one database is not supported.
+- The simulated environment resets on restart; reconciliation reports and adopts the difference.

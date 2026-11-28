@@ -18,5 +18,10 @@
 - Tests: 195 passed; ruff check + format clean (backend and SDK). Baseline B blocks only the unauthorized scenario step and lets the cumulative outage through.
 - Known M4 gap (closed in M5): no reservations or locks between simulation and commit.
 
+## M5 Sentinel + decision engine + protected execution: complete (2026-11-28)
+- Done: Sentinel (prediction on committed + reserved state, new-violation detection, dependency vs invariant vs soft findings, unknown-effect and irreversible rules, dependents impact, risk score, optional planned path); decision lattice; decision digest binding action, versions, policy, contract and approval; pipeline with modes A/B/C, per-stage timings and fail-closed module errors; approval workflow that re-runs the pipeline; protected execution (stored parameters only, re-validation, execution lock, consume, commit, partial-run incidents, drift adoption); API `/approvals`, approve, deny; SDK approval calls.
+- Tests: 228 passed; ruff check + format clean. In mode C every labelled unsafe single-agent step is stopped, every safe one completes (with approval where required), and no unsafe state is reached.
+- Known gap (M6): decisions do not yet reserve resources, so jointly unsafe concurrent proposals are caught only at the execution re-check (and later ones end EXPIRED instead of DEFER).
+
 ## Blockers
 - None.

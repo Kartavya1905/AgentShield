@@ -434,6 +434,24 @@ class StateManager:
                 drifts.append(Drift(key, "changed"))
         return drifts
 
+    def adopt(
+        self, observed: EnvironmentState, keys: Iterable[str], action_id: str
+    ) -> CommitResult | None:
+        """Trusted reconciliation: make committed state match what the environment reports for
+        `keys`. Bypasses CAS on purpose (reality wins) but still bumps versions and is recorded."""
+        keys = sorted(set(keys))
+        if not keys:
+            return None
+        with self._db.transaction() as conn:
+            pre = self._read_state(conn)
+            delta = Delta(
+                upserts=tuple(observed.get(k) for k in keys if observed.get(k) is not None),
+                deletes=tuple(k for k in keys if observed.get(k) is None and pre.get(k)),
+            )
+            post = pre.apply(delta)
+            self._write(conn, pre, post, keys)
+            return self._record(conn, action_id, "reconcile", delta, pre, post, keys)
+
     # Snapshots and policy versions
 
     def snapshot(self, label: str) -> str:

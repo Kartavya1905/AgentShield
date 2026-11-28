@@ -127,4 +127,8 @@ MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             )""",
         ),
     ),
+    (
+        4,
+        ("ALTER TABLE actions ADD COLUMN approved INTEGER NOT NULL DEFAULT 0",),
+    ),
 )
