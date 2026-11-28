@@ -21,6 +21,11 @@ class StateError(ValueError):
     pass
 
 
+def parse_key(key: str) -> ResourceRef:
+    resource_type, _, resource_id = key.partition(":")
+    return ResourceRef(resource_type=resource_type, resource_id=resource_id)
+
+
 class Resource(StrictModel):
     resource_type: TypeName
     resource_id: Identifier

@@ -21,4 +21,8 @@
 - D20 Reservation projection re-runs reserved actions on current committed state; reservations that no longer apply are reported, not silently dropped.
 - D21 Policy YAML: SafeLoader subclass that also rejects aliases and duplicate keys; policy version = hash of the parsed document. Unmeasurable attributes and evaluation errors count as hard violations.
 - D22 The adapter interface lives in `twin/adapter.py`; implementations live in `environments/`.
+- D23 The cloud simulator applies the declared semantics plus injected faults (fail, partial, drift); it is honest about being a model, but its state can diverge from the twin's predictions.
+- D24 Ground truth: hand-written labels in scenario files plus an oracle that re-implements the rules in plain Python and may import only scenario/runner/state-model code (enforced by test). A test checks the shipped policy and the oracle flag the same steps.
+- D25 Scenario steps sharing a tick are concurrent; file order sets the unprotected interleaving. Agent goals reuse the count/sum rule schema.
+- D26 Environment default policies ship as package data next to the adapter; `scenarios/` holds scenario data at the repo root.
 - D16 `.kiro/` files written by Claude Code are labelled; real Kiro use is recorded only when the user performs it.

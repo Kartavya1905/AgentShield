@@ -63,3 +63,11 @@ class EnvironmentAdapter(ABC):
 
     def rollback(self, action: BoundAction) -> ExecutionResult:
         raise RollbackNotSupportedError(action.spec.name)
+
+    def default_policies(self) -> tuple[str, ...]:
+        """Policy YAML documents that ship with the environment."""
+        return ()
+
+    def inject_fault(self, fault: Mapping[str, Any]) -> None:
+        """Arm a fault for the next execute(). Only simulated environments support this."""
+        raise NotImplementedError(f"{self.name} does not support fault injection")

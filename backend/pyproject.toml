@@ -30,6 +30,9 @@ agentshield = "agentshield.cli:main"
 [tool.setuptools.packages.find]
 include = ["agentshield*"]
 
+[tool.setuptools.package-data]
+agentshield = ["environments/*/*.yaml"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["tests"]

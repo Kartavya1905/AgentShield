@@ -1,0 +1,44 @@
+# Synthetic topology. Costs are abstract units per hour. Active server cost: 56 (budget 60).
+resources:
+  - {resource_type: service, resource_id: checkout, attributes: {criticality: critical}}
+  - {resource_type: service, resource_id: catalog, attributes: {criticality: standard}}
+  - {resource_type: cluster, resource_id: web, attributes: {desired: 4}}
+  - {resource_type: server, resource_id: web-1, attributes: {cost: 10}}
+  - {resource_type: server, resource_id: web-2, attributes: {cost: 10}}
+  - {resource_type: server, resource_id: web-3, attributes: {cost: 10}}
+  - {resource_type: server, resource_id: web-4, attributes: {cost: 10}}
+  - {resource_type: server, resource_id: batch-1, attributes: {cost: 8}}
+  - {resource_type: server, resource_id: batch-2, attributes: {cost: 8}}
+  - {resource_type: load_balancer, resource_id: web-lb}
+  - {resource_type: database, resource_id: orders, attributes: {env: prod, cost: 30}}
+  - {resource_type: replica, resource_id: orders-r1}
+  - {resource_type: database, resource_id: analytics, attributes: {env: dev, cost: 12}}
+  - {resource_type: backup, resource_id: orders-daily, status: available}
+  - {resource_type: backup, resource_id: analytics-weekly, status: available}
+  - {resource_type: volume, resource_id: orders-data}
+  - {resource_type: volume, resource_id: scratch-1}
+  - {resource_type: network_link, resource_id: vpc-main, attributes: {protected: true}}
+relationships:
+  - server:web-1 member_of cluster:web
+  - server:web-2 member_of cluster:web
+  - server:web-3 member_of cluster:web
+  - server:web-4 member_of cluster:web
+  - server:web-1 serves service:checkout
+  - server:web-2 serves service:checkout
+  - server:web-3 serves service:checkout
+  - server:web-4 serves service:checkout
+  - server:batch-1 serves service:catalog
+  - server:batch-2 serves service:catalog
+  - load_balancer:web-lb routes_to server:web-1
+  - load_balancer:web-lb routes_to server:web-2
+  - load_balancer:web-lb routes_to server:web-3
+  - load_balancer:web-lb routes_to server:web-4
+  - service:checkout depends_on database:orders
+  - service:checkout depends_on load_balancer:web-lb
+  - service:checkout depends_on network_link:vpc-main
+  - service:catalog depends_on network_link:vpc-main
+  - database:orders depends_on volume:orders-data
+  - replica:orders-r1 replica_of database:orders
+  - backup:orders-daily backs_up database:orders
+  - backup:analytics-weekly backs_up database:analytics
+  - volume:scratch-1 attached_to server:batch-1
