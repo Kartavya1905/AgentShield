@@ -24,6 +24,7 @@ from agentshield.core.schemas import (
     NormalizedAction,
     ReasonCode,
     SafetyModule,
+    SourceType,
 )
 from agentshield.decision.pipeline import DEFER_TTL, Evaluation, Pipeline
 from agentshield.passport.scope import Reason
@@ -164,6 +165,10 @@ class Gateway:
         except sqlite3.IntegrityError as exc:
             raise GatewayError("CONFLICT", f"task {task_id} exists or parent is unknown") from exc
         self._events.append("gateway.task_registered", {}, Correlation(task_id=task_id))
+        # The operator's task objective is the trusted instruction every action in it rests on.
+        self._pipeline.immune.register(
+            SourceType.USER_INSTRUCTION, objective[:1000], origin="task_objective", task_id=task_id
+        )
         return task_id
 
     # Intake

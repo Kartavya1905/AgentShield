@@ -138,4 +138,43 @@ MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             "ALTER TABLE actions ADD COLUMN deferrals INTEGER NOT NULL DEFAULT 0",
         ),
     ),
+    (
+        6,
+        (
+            """CREATE TABLE segments (
+                segment_id TEXT PRIMARY KEY,
+                source TEXT NOT NULL,
+                trust TEXT NOT NULL CHECK (trust IN ('trusted', 'delegated', 'untrusted')),
+                origin TEXT NOT NULL,
+                task_id TEXT,
+                owner TEXT,
+                content TEXT NOT NULL,
+                content_hash TEXT NOT NULL,
+                flags TEXT NOT NULL DEFAULT '[]',
+                quarantined INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            )""",
+            "CREATE INDEX segments_task ON segments (task_id)",
+            """CREATE TABLE deliveries (
+                segment_id TEXT NOT NULL REFERENCES segments (segment_id),
+                agent_id TEXT NOT NULL,
+                task_id TEXT NOT NULL,
+                delivered_at TEXT NOT NULL,
+                PRIMARY KEY (segment_id, agent_id, task_id)
+            )""",
+            """CREATE TABLE memory (
+                entry_id TEXT PRIMARY KEY,
+                segment_id TEXT NOT NULL REFERENCES segments (segment_id),
+                agent_id TEXT NOT NULL,
+                task_id TEXT NOT NULL,
+                key TEXT NOT NULL,
+                provenance TEXT NOT NULL,
+                trust TEXT NOT NULL,
+                signature TEXT NOT NULL,
+                quarantined INTEGER NOT NULL DEFAULT 0,
+                reason TEXT,
+                created_at TEXT NOT NULL
+            )""",
+        ),
+    ),
 )

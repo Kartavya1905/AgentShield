@@ -10,6 +10,7 @@ from agentshield.core.ids import utcnow
 from agentshield.decision.pipeline import Pipeline, SafetyMode
 from agentshield.execution.gateway import ExecutionGateway
 from agentshield.gateway.service import Gateway
+from agentshield.immune.service import AgentImmune, ImmuneConfig
 from agentshield.passport.keys import Issuer
 from agentshield.passport.service import Passport
 from agentshield.policy.registry import PolicyRegistry
@@ -31,6 +32,7 @@ class Runtime:
     pipeline: Pipeline
     sentinel: Sentinel
     policies: PolicyRegistry
+    immune: AgentImmune
 
     @classmethod
     def create(
@@ -41,6 +43,7 @@ class Runtime:
         clock: Callable[[], datetime] = utcnow,
         mode: SafetyMode = SafetyMode.FULL,
         sentinel_config: SentinelConfig | None = None,
+        immune_config: ImmuneConfig | None = None,
     ) -> "Runtime":
         db.migrate()
         events = EventStore(db)
@@ -56,9 +59,20 @@ class Runtime:
         passport = Passport(db, events, issuer, clock)
         sentinel = Sentinel(state, adapter.registry, policies, sentinel_config)
         sync = AgentSync(state, adapter.registry)
-        pipeline = Pipeline(passport, sentinel, sync, state, mode, clock)
+        immune = AgentImmune(db, events, issuer, passport, clock, immune_config)
+        pipeline = Pipeline(passport, sentinel, sync, immune, state, mode, clock)
         gateway = Gateway(db, events, pipeline, adapter, state, clock)
         execution = ExecutionGateway(events, gateway, pipeline, adapter, state, clock)
         return cls(
-            db, events, state, passport, gateway, execution, adapter, pipeline, sentinel, policies
+            db,
+            events,
+            state,
+            passport,
+            gateway,
+            execution,
+            adapter,
+            pipeline,
+            sentinel,
+            policies,
+            immune,
         )

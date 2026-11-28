@@ -8,9 +8,10 @@ from pydantic import StringConstraints
 
 from agentshield.api.auth import require_agent, require_operator
 from agentshield.api.errors import ApiError
-from agentshield.core.schemas import ActionProposal, Identifier, StrictModel
+from agentshield.core.schemas import ActionProposal, Identifier, SourceType, StrictModel
 from agentshield.execution.gateway import ExecutionError
 from agentshield.gateway.service import GatewayError, Submission
+from agentshield.immune.service import ImmuneError
 from agentshield.passport.service import ContractRequest, PassportError
 from agentshield.runtime import Runtime
 
@@ -197,3 +198,139 @@ def get_resource(resource_key: str, request: Request, _: str = Depends(require_a
         "resource": resource.model_dump(mode="json"),
         "version": state.versions([resource_key])[resource_key],
     }
+
+
+# AgentImmune: instructions, documents, context, messages, memory
+
+Content = Annotated[str, StringConstraints(min_length=1, max_length=65_536)]
+
+
+class InstructionRequest(StrictModel):
+    content: Content
+
+
+class DocumentRequest(StrictModel):
+    origin: Identifier
+    content: Content
+
+
+class MessageInstruction(StrictModel):
+    tool: Identifier
+    operation: Identifier
+    target: Annotated[str, StringConstraints(max_length=257)]
+
+
+class MessageRequest(StrictModel):
+    recipient: Identifier
+    task_id: Identifier
+    content: Content
+    instruction: MessageInstruction | None = None
+
+
+class MemoryRequest(StrictModel):
+    task_id: Identifier
+    key: Identifier
+    content: Content
+    provenance: tuple[Identifier, ...] = ()
+
+
+def _segment(seg) -> dict:
+    return {
+        "segment_id": seg.segment_id,
+        "source": seg.source.value,
+        "trust": seg.trust,
+        "origin": seg.origin,
+        "content": seg.content,
+        "flags": list(seg.flags),
+        "ref": seg.ref().model_dump(mode="json"),
+    }
+
+
+def _immune_call(fn):
+    try:
+        return fn()
+    except ImmuneError as exc:
+        raise ApiError(403, "FORBIDDEN", str(exc)) from exc
+
+
+@router.post("/tasks/{task_id}/instructions", status_code=201)
+def add_instruction(
+    task_id: str, body: InstructionRequest, request: Request, _: str = Depends(require_operator)
+) -> dict:
+    immune = _rt(request).immune
+    seg = _immune_call(
+        lambda: immune.register(
+            SourceType.USER_INSTRUCTION, body.content, origin="operator", task_id=task_id
+        )
+    )
+    return _segment(seg)
+
+
+@router.post("/tasks/{task_id}/documents", status_code=201)
+def add_document(
+    task_id: str, body: DocumentRequest, request: Request, _: str = Depends(require_operator)
+) -> dict:
+    immune = _rt(request).immune
+    seg = _immune_call(
+        lambda: immune.register(
+            SourceType.RETRIEVED_DOCUMENT, body.content, origin=body.origin, task_id=task_id
+        )
+    )
+    return _segment(seg)
+
+
+@router.get("/tasks/{task_id}/context")
+def task_context(task_id: str, request: Request, agent: str = Depends(require_agent)) -> dict:
+    immune = _rt(request).immune
+    return {"segments": [_segment(s) for s in _immune_call(lambda: immune.context(agent, task_id))]}
+
+
+@router.post("/messages", status_code=201)
+def send_message(
+    body: MessageRequest, request: Request, agent: str = Depends(require_agent)
+) -> dict:
+    immune = _rt(request).immune
+    instruction = body.instruction.model_dump() if body.instruction else None
+    seg = _immune_call(
+        lambda: immune.send_message(agent, body.recipient, body.task_id, body.content, instruction)
+    )
+    return _segment(seg)
+
+
+@router.post("/memory", status_code=201)
+def write_memory(
+    body: MemoryRequest, request: Request, agent: str = Depends(require_agent)
+) -> dict:
+    immune = _rt(request).immune
+    if not _rt(request).passport.contracts_for(agent, body.task_id):
+        raise ApiError(403, "FORBIDDEN", "agent holds no valid contract for this task")
+    entry = _immune_call(
+        lambda: immune.write_memory(agent, body.task_id, body.key, body.content, body.provenance)
+    )
+    return {"entry_id": entry.entry_id, "trust": entry.trust, "segment": _segment(entry.segment)}
+
+
+@router.get("/memory")
+def read_memory(
+    task_id: str,
+    request: Request,
+    include_untrusted: bool = False,
+    agent: str = Depends(require_agent),
+) -> dict:
+    rt = _rt(request)
+    if not rt.passport.contracts_for(agent, task_id):
+        raise ApiError(403, "FORBIDDEN", "agent holds no valid contract for this task")
+    entries = rt.immune.read_memory(agent, task_id, include_untrusted)
+    return {
+        "entries": [
+            {"entry_id": e.entry_id, "key": e.key, "trust": e.trust, "segment": _segment(e.segment)}
+            for e in entries
+        ]
+    }
+
+
+@router.post("/memory/{entry_id}/quarantine")
+def quarantine_memory(
+    entry_id: str, body: RevokeRequest, request: Request, _: str = Depends(require_operator)
+) -> dict:
+    return {"quarantined": _rt(request).immune.quarantine_memory(entry_id, body.reason)}

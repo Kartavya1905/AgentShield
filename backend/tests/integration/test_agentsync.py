@@ -5,7 +5,13 @@ from types import SimpleNamespace
 
 import pytest
 from support.cloud import SCENARIO_FILES, standard_state
-from support.runtime import contract_request, make_runtime, proposal, scenario_runtime
+from support.runtime import (
+    contract_request,
+    make_runtime,
+    proposal,
+    scenario_runtime,
+    step_proposal,
+)
 
 from agentshield.agents.scenario import load_scenario
 from agentshield.core.schemas import ReasonCode
@@ -159,19 +165,11 @@ def test_deferral_limit(env):
 
 def run_concurrent(sc):
     """Steps sharing a tick are submitted together, then everything runnable is drained."""
-    rt, clock, contracts, task = scenario_runtime(sc)
+    rt, clock, contracts, task, refs = scenario_runtime(sc)
     ids = {}
     for _, steps in itertools.groupby(sc.ordered_steps(), key=lambda s: s.tick):
         for step in steps:
-            p = proposal(
-                step.agent,
-                task,
-                contracts[step.agent],
-                step.operation,
-                step.target,
-                clock,
-                **step.parameters,
-            )
+            p = step_proposal(step, task, contracts, clock, refs)
             sub = rt.gateway.submit(p, step.agent)
             if sub.status == ActionStatus.AWAITING_APPROVAL:
                 sub = rt.gateway.approve(sub.action_id, "operator")

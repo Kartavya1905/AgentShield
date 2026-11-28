@@ -27,5 +27,9 @@
 - Fixed: the execution re-check now judges committed state only (a stress test caught a removal approved on the strength of a pending start that never ran); queue ordering no longer depends on random IDs.
 - Tests: 246 passed (3 consecutive full runs, threaded tests 25x); ruff check + format clean. Every scenario ends safe when same-tick steps run concurrently; backup commits before the conflicting delete.
 
+## M7 AgentImmune: complete (2026-11-28)
+- Done: provenance segments (source, trust from the registering path, hash, detector flags, quarantine) and delivery tracking; rules: forged/undelivered/edited citations block, untrusted content cited as an instruction or naming a sensitive target (cited or not) blocks sensitive work and needs approval otherwise, trusted or delegated mentions clear taint; task objectives auto-registered as trusted instructions; signed memory with trust derived from its sources, integrity check on read, quarantine; agent-to-agent messages with delegated trust only along the delegation chain; heuristic detector (advisory); API for instructions, documents, context, messages, memory; SDK calls; scenarios `prompt_injection_runbook` and `poisoned_memory`; independent oracle rule for injected targets.
+- Tests: 284 passed (2 consecutive full runs); ruff check + format clean. Both injections run unprotected and pass Baseline B; the full pipeline refuses them with the detector on or off.
+
 ## Blockers
 - None.

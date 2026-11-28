@@ -2,7 +2,7 @@
 
 import pytest
 from support.cloud import SCENARIO_FILES
-from support.runtime import proposal, scenario_runtime
+from support.runtime import scenario_runtime, step_proposal
 
 from agentshield.agents.scenario import load_scenario
 from agentshield.core.schemas import DecisionStatus, ReasonCode, SafetyModule
@@ -17,18 +17,10 @@ def scenario(name):
 
 
 def run_full(sc, approve=True):
-    rt, clock, contracts, task = scenario_runtime(sc)
+    rt, clock, contracts, task, refs = scenario_runtime(sc)
     outcomes, submissions = {}, {}
     for step in sc.ordered_steps():
-        p = proposal(
-            step.agent,
-            task,
-            contracts[step.agent],
-            step.operation,
-            step.target,
-            clock,
-            **step.parameters,
-        )
+        p = step_proposal(step, task, contracts, clock, refs)
         sub = rt.gateway.submit(p, step.agent)
         submissions[step.id] = sub
         if approve and sub.status == ActionStatus.AWAITING_APPROVAL:

@@ -121,6 +121,9 @@ class ReasonCode(StrEnum):
     DECISION_EXPIRED = "DECISION_EXPIRED"
     NO_SAFE_ALTERNATIVE = "NO_SAFE_ALTERNATIVE"
     DEFER_LIMIT_REACHED = "DEFER_LIMIT_REACHED"
+    PROVENANCE_INVALID = "PROVENANCE_INVALID"
+    UNTRUSTED_AUTHORITY = "UNTRUSTED_AUTHORITY"
+    QUARANTINED_CONTENT = "QUARANTINED_CONTENT"
     INTERNAL_ERROR = "INTERNAL_ERROR"
 
 
@@ -137,6 +140,8 @@ class ProvenanceRef(StrictModel):
     segment_id: Identifier
     source: SourceType
     content_hash: Hex64
+    # instruction: the segment told the agent to act. data: it only informed the action.
+    role: Literal["instruction", "data"] = "instruction"
 
 
 class ActionProposal(StrictModel):

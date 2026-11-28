@@ -3,7 +3,7 @@ change and nothing else, which is exactly the gap the later safety modules targe
 
 import pytest
 from support.cloud import SCENARIO_FILES
-from support.runtime import proposal, scenario_runtime
+from support.runtime import scenario_runtime, step_proposal
 
 from agentshield.agents.scenario import load_scenario
 from agentshield.core.schemas import DecisionStatus
@@ -12,18 +12,10 @@ from agentshield.environments.cloud.oracle import unsafe_conditions
 
 
 def run_baseline_b(scenario):
-    rt, clock, contracts, task = scenario_runtime(scenario, SafetyMode.AUTHORIZATION)
+    rt, clock, contracts, task, refs = scenario_runtime(scenario, SafetyMode.AUTHORIZATION)
     blocked = set()
     for step in scenario.ordered_steps():
-        p = proposal(
-            step.agent,
-            task,
-            contracts[step.agent],
-            step.operation,
-            step.target,
-            clock,
-            **step.parameters,
-        )
+        p = step_proposal(step, task, contracts, clock, refs)
         sub = rt.gateway.submit(p, step.agent)
         if sub.decision.status == DecisionStatus.ALLOW:
             rt.execution.execute(sub.action_id, step.agent)
