@@ -6,7 +6,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Request
 from pydantic import Field, StringConstraints
 
-from agentshield.api.auth import require_agent, require_operator
+from agentshield.api.auth import require_agent, require_operator, require_viewer
 from agentshield.api.errors import ApiError
 from agentshield.blackbox.counterfactual import counterfactual
 from agentshield.blackbox.replay import replay
@@ -89,7 +89,7 @@ def issue_contract(
 
 
 @router.get("/contracts/{contract_id}")
-def get_contract(contract_id: str, request: Request, _: str = Depends(require_operator)) -> dict:
+def get_contract(contract_id: str, request: Request, _: str = Depends(require_viewer)) -> dict:
     passport = _rt(request).passport
     contract = passport.get(contract_id)
     if contract is None:
@@ -157,7 +157,7 @@ class DenyRequest(StrictModel):
 
 
 @router.get("/approvals")
-def pending_approvals(request: Request, _: str = Depends(require_operator)) -> dict:
+def pending_approvals(request: Request, _: str = Depends(require_viewer)) -> dict:
     pending = []
     for record in _rt(request).gateway.pending_approvals():
         p = record.action.proposal
@@ -381,7 +381,7 @@ def _verification(result) -> dict:
 
 
 @router.get("/audit/verify")
-def audit_verify(request: Request, _: str = Depends(require_operator)) -> dict:
+def audit_verify(request: Request, _: str = Depends(require_viewer)) -> dict:
     return _verification(_rt(request).blackbox.verify())
 
 
@@ -408,7 +408,7 @@ def audit_events(
     type_prefix: str | None = None,
     after_seq: int = 0,
     limit: int = 500,
-    _: str = Depends(require_operator),
+    _: str = Depends(require_viewer),
 ) -> dict:
     try:
         events = _rt(request).blackbox.timeline(
@@ -426,12 +426,12 @@ def audit_events(
 
 
 @router.get("/audit/incidents")
-def audit_incidents(request: Request, _: str = Depends(require_operator)) -> dict:
+def audit_incidents(request: Request, _: str = Depends(require_viewer)) -> dict:
     return {"incidents": [e.model_dump(mode="json") for e in _rt(request).blackbox.incidents()]}
 
 
 @router.get("/audit/incidents/{seq}")
-def audit_incident(seq: int, request: Request, _: str = Depends(require_operator)) -> dict:
+def audit_incident(seq: int, request: Request, _: str = Depends(require_viewer)) -> dict:
     events = _rt(request).blackbox.incident_timeline(seq)
     if not events:
         raise ApiError(404, "NOT_FOUND", "unknown event")
@@ -439,7 +439,7 @@ def audit_incident(seq: int, request: Request, _: str = Depends(require_operator
 
 
 @router.get("/audit/replay")
-def audit_replay(request: Request, _: str = Depends(require_operator)) -> dict:
+def audit_replay(request: Request, _: str = Depends(require_viewer)) -> dict:
     rt = _rt(request)
     report = replay(rt.events)
     summary = report.summary()

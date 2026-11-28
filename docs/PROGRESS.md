@@ -47,5 +47,11 @@
 - Measured (seed 42, 8 scenarios + 3 generated x 12 steps; 20 unsafe, 23 feasible safe steps): prevention A 0.050 / B 0.500 / C 1.000; false positives 0 / 0 / 0; task completion 1.000 / 1.000 / 0.957 (one refusal the oracle confirms was harmful in context); final invariant violations 8 / 8 / 0; replay accuracy 1.0; C decision latency p50 about 3.4x B on this machine. Larger run (seed 7, 20 x 20 generated): prevention 0.086 / 0.594 / 1.000, detection C 0.977, false positives 0 for all.
 - Tests: 327 passed; ruff check + format clean.
 
+## M11 Safety Command Center I (operations): complete (2026-11-28)
+- Done: viewer (read-only) and operator tokens with `/auth/whoami`; dashboard API (overview, agents, tasks, contracts, actions, action record, policies view/validated upload, committed state, SSE stream with Last-Event-ID resume); React + TypeScript + Vite + Tailwind app on port 3700 with sign-in, overview, live execution (event feed + approval queue), decision explorer (reasons, violated invariants, alternatives, predicted consequences, timeline), agents, tasks, contracts (issue, revoke, delegation tree), policies; `scripts/seed_demo.py`; CI frontend job.
+- Fixed while verifying in the browser: unanswered approval requests now expire out of the queue (they lingered after their window); the queue refreshes after failed approvals; page width overflow from grid/flex children; cramped policy table at tablet width.
+- Tests: backend 332 passed; frontend 7 Vitest tests, type check and production build clean. Verified in the browser at desktop and 768 px: real seeded decisions, approval end to end, live updates within about a second, stream reconnect after an API restart.
+- Deferred to M12: Playwright end-to-end tests (needs a browser download).
+
 ## Blockers
 - None.

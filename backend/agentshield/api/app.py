@@ -7,7 +7,13 @@ from fastapi.responses import JSONResponse
 
 from agentshield import __version__
 from agentshield.agents.scenario import load_topology
-from agentshield.api.auth import load_or_create_operator_token, require_operator, token_digest
+from agentshield.api.auth import (
+    load_or_create_token,
+    require_operator,
+    require_viewer,
+    token_digest,
+)
+from agentshield.api.dashboard import router as dashboard_router
 from agentshield.api.errors import install_error_handlers
 from agentshield.api.v1 import router as v1_router
 from agentshield.core.config import Settings
@@ -37,6 +43,11 @@ def verify_operator(role: str = Depends(require_operator)) -> dict:
     return {"role": role}
 
 
+@router.get("/auth/whoami")
+def whoami(role: str = Depends(require_viewer)) -> dict:
+    return {"role": role}
+
+
 def create_app(
     settings: Settings | None = None, runtime_factory: RuntimeFactory = default_runtime
 ) -> FastAPI:
@@ -47,12 +58,14 @@ def create_app(
         settings.data_dir.mkdir(parents=True, exist_ok=True)
         db = Database(settings.db_path)
         runtime = runtime_factory(settings, db)
-        token = load_or_create_operator_token(settings.operator_token_path)
+        token = load_or_create_token(settings.operator_token_path)
+        viewer = load_or_create_token(settings.viewer_token_path)
         app.state.settings = settings
         app.state.db = db
         app.state.runtime = runtime
         app.state.events = runtime.events
         app.state.operator_token_digest = token_digest(token)
+        app.state.viewer_token_digest = token_digest(viewer)
         runtime.events.append("system.started", {"version": __version__})
         try:
             yield
@@ -87,4 +100,5 @@ def create_app(
     install_error_handlers(app)
     app.include_router(router, prefix="/api/v1")
     app.include_router(v1_router, prefix="/api/v1")
+    app.include_router(dashboard_router, prefix="/api/v1")
     return app
