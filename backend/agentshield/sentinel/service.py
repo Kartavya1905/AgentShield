@@ -62,10 +62,16 @@ class Sentinel:
         old = {_key(v) for v in self.policies.evaluate(base, base).violations}
         return [v for v in self.policies.evaluate(base, post).violations if _key(v) not in old]
 
-    def _alone(self, action: BoundAction) -> list[Violation] | None:
+    def _alone(
+        self, action: BoundAction, prefix: Sequence[BoundAction] = ()
+    ) -> list[Violation] | None:
         """New violations on committed state alone; None if the action only applies once
         pending work has landed."""
         committed = self._state.committed()
+        for prior in prefix:
+            prior_step, committed = simulate_action(committed, prior)
+            if not prior_step.ok:
+                return None
         step, _ = simulate_action(committed, action)
         if not step.ok or step.delta is None:
             return None
@@ -77,6 +83,7 @@ class Sentinel:
         planned: Sequence[BoundAction] = (),
         exclude: Sequence[str] = (),
         pending: bool = True,
+        prefix: Sequence[BoundAction] = (),
     ) -> Assessment:
         """With `pending`, the action must be safe on committed state and on committed state plus
         other agents' reservations; where the two disagree it is a conflict to wait on, because
@@ -87,6 +94,12 @@ class Sentinel:
         else:
             projection = Projection(self._state.committed(), (), ())
         base = projection.state
+        # `prefix`: earlier steps of the same candidate plan, applied before this action.
+        for prior in prefix:
+            prior_step, base = simulate_action(base, prior)
+            if not prior_step.ok:
+                failure = (ReasonCode.PRECONDITION_FAILED, "an earlier planned step fails")
+                return Assessment((failure,), (), (), self.policies.version, {})
         spec = action.spec
         before = self.policies.evaluate(base, base)
         predicted: dict[str, Any] = {
@@ -112,7 +125,7 @@ class Sentinel:
         new = [v for v in after.violations if _key(v) not in old]
         genuine, conflicts = new, []
         if projection.applied:
-            alone = self._alone(action)
+            alone = self._alone(action, prefix)
             if alone is None:
                 genuine = [v for v in new if v.severity == "soft"]
                 conflicts.append("the action only applies after pending actions")

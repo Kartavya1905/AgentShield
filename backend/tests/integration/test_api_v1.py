@@ -222,3 +222,36 @@ def test_provenance_over_the_api(ops):
     with pytest.raises(AgentShieldError) as err:
         other.context("task-x")
     assert err.value.status == 403
+
+
+def test_replanning_over_the_api(ops):
+    reg = ops.register_agent("scaler", "cost_optimization")
+    contract = ops.issue_contract(
+        agent_id="scaler",
+        task_id="task-1",
+        objective="cut server cost",
+        goal={
+            "kind": "sum",
+            "select": {"type": "server", "status": "active"},
+            "attribute": "cost",
+            "op": "<=",
+            "value": 36,
+        },
+        permitted_tools=["cloud"],
+        permitted_operations=["scale_cluster"],
+        allowed_resources=["cluster:web"],
+    )["contract_id"]
+    scaler = ops.as_agent("scaler", reg["credential"])
+    sub = scaler.propose(
+        task_id="task-1",
+        contract_id=contract,
+        tool="cloud",
+        operation="scale_cluster",
+        target="cluster:web",
+        parameters={"desired": 1},
+    )
+    assert sub["decision"]["status"] == "REPLAN"
+    alt = sub["decision"]["predicted_consequences"]["alternatives"][0]
+    accepted = scaler.accept_alternative(sub["action_id"], alt["alternative_id"])
+    assert accepted["status"] == "AUTHORIZED"
+    assert scaler.execute(accepted["action_id"])["status"] == "COMMITTED"

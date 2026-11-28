@@ -334,3 +334,18 @@ def quarantine_memory(
     entry_id: str, body: RevokeRequest, request: Request, _: str = Depends(require_operator)
 ) -> dict:
     return {"quarantined": _rt(request).immune.quarantine_memory(entry_id, body.reason)}
+
+
+@router.post("/actions/{action_id}/alternatives/{alternative_id}/accept")
+def accept_alternative(
+    action_id: str,
+    alternative_id: str,
+    request: Request,
+    step: int = 0,
+    agent: str = Depends(require_agent),
+) -> dict:
+    try:
+        sub = _rt(request).gateway.accept_alternative(action_id, alternative_id, agent, step)
+    except GatewayError as exc:
+        raise ApiError(404 if exc.code == "NOT_FOUND" else 409, exc.code, str(exc)) from exc
+    return _submission(sub)

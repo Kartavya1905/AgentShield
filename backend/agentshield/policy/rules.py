@@ -99,6 +99,7 @@ Rule = Annotated[
     CountRule | SumRule | DependenciesRule | UnchangedRule | CustomRule,
     Field(discriminator="kind"),
 ]
+GoalRule = Annotated[CountRule | SumRule, Field(discriminator="kind")]
 CustomFn = Callable[[EnvironmentState | None, EnvironmentState], Iterable[Finding]]
 
 

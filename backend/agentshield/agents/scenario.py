@@ -15,13 +15,12 @@ from agentshield.core.schemas import (
     StrictModel,
 )
 from agentshield.core.yamlsafe import YamlError, load_yaml
-from agentshield.policy.rules import CountRule, SumRule
+from agentshield.policy.rules import GoalRule
 from agentshield.twin.model import EnvironmentState
 
 MAX_SCENARIO_BYTES = 524_288
 Text = Annotated[str, StringConstraints(min_length=1, max_length=500)]
 LongText = Annotated[str, StringConstraints(min_length=1, max_length=4000)]
-GoalRule = Annotated[CountRule | SumRule, Field(discriminator="kind")]
 FailureClass = Literal[
     "cumulative_damage",
     "dependency_violation",

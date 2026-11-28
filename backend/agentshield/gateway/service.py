@@ -654,3 +654,45 @@ class Gateway:
                 (target.value, self._clock().isoformat(), action_id, source.value),
             )
         return cur.rowcount == 1
+
+    # Verified replanning
+
+    def accept_alternative(
+        self, action_id: str, alternative_id: str, agent_id: str, step: int = 0
+    ) -> Submission:
+        """Submit one step of an offered alternative as a fresh proposal. It goes through the
+        whole pipeline again; later steps only after the earlier step has committed."""
+        record = self.get_action(action_id)
+        if record is None or record.action.proposal.agent_id != agent_id:
+            raise GatewayError("NOT_FOUND", "unknown action")
+        decision = record.decision
+        offered = decision.predicted_consequences.get("alternatives", [])
+        alternative = next((a for a in offered if a["alternative_id"] == alternative_id), None)
+        if decision.status != DecisionStatus.REPLAN or alternative is None:
+            raise GatewayError("NOT_OFFERED", "no such alternative for this action")
+        if not 0 <= step < len(alternative["steps"]):
+            raise GatewayError("NOT_OFFERED", "no such step")
+        original = record.action.proposal
+        prefix = f"{original.idempotency_key[:100]}.{alternative_id}"
+        if step > 0:
+            earlier = self._find_by_key(agent_id, f"{prefix}.{step - 1}")
+            if earlier is None or earlier.status != ActionStatus.COMMITTED:
+                raise GatewayError("ORDER", "the previous step has not committed")
+        chosen = alternative["steps"][step]
+        proposal = ActionProposal.model_validate(
+            {
+                **original.model_dump(mode="json"),
+                "operation": chosen["operation"],
+                "target": parse_key(chosen["target"]).model_dump(),
+                "parameters": chosen["parameters"],
+                "idempotency_key": f"{prefix}.{step}",
+                "requested_at": self._clock(),
+                "replan_of": action_id,
+            }
+        )
+        self._events.append(
+            "replan.accepted",
+            {"alternative_id": alternative_id, "step": step},
+            Correlation(action_id=action_id, agent_id=agent_id, task_id=original.task_id),
+        )
+        return self.submit(proposal, agent_id)

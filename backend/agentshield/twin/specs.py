@@ -39,6 +39,9 @@ class InvalidActionError(ValueError):
 EffectFn = Callable[[EnvironmentState, ResourceRef, Any], Delta]
 CheckFn = Callable[[EnvironmentState, ResourceRef, Any], Sequence[str]]
 KeysFn = Callable[[EnvironmentState, ResourceRef, Any], Iterable[str]]
+# A candidate is a short sequence of (operation, target key, parameters) steps.
+CandidateStep = tuple[str, str, dict[str, Any]]
+AlternativesFn = Callable[[EnvironmentState, ResourceRef, Any], Sequence[Sequence[CandidateStep]]]
 
 
 def target_only(_state: EnvironmentState, target: ResourceRef, _params: Any) -> frozenset[str]:
@@ -67,6 +70,9 @@ class ActionSpec:
     # Conflict resolution: a pending action yields to a conflicting one with higher priority
     # (protective work such as backups goes before destructive work on the same resource).
     priority: int = 5
+    # Safer ways to pursue the same goal when this action is blocked. Every candidate is
+    # still verified through the full pipeline before it is offered.
+    alternatives: AlternativesFn | None = None
 
     @property
     def name(self) -> str:
