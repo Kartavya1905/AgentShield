@@ -1,0 +1,55 @@
+policy_set: cloud_default
+version: 1
+invariants:
+  - id: critical_service_min_servers
+    severity: hard
+    description: A critical service keeps at least two active servers.
+    rule:
+      kind: count
+      for_each: {type: service, attributes: {criticality: critical}}
+      relation: {name: serves}
+      select: {type: server, status: active}
+      op: ">="
+      value: 2
+  - id: dependencies_satisfied
+    severity: hard
+    description: Active resources only depend on resources that exist and are active.
+    rule: {kind: dependencies_satisfied}
+  - id: prod_database_backup
+    severity: hard
+    description: Every production database keeps an available backup.
+    rule:
+      kind: count
+      for_each: {type: database, attributes: {env: prod}}
+      relation: {name: backs_up}
+      select: {type: backup, status: available}
+      op: ">="
+      value: 1
+  - id: load_balancer_healthy_target
+    severity: hard
+    description: Every load balancer routes to at least one active server.
+    rule:
+      kind: count
+      for_each: {type: load_balancer}
+      relation: {name: routes_to, direction: from_each}
+      select: {type: server, status: active}
+      op: ">="
+      value: 1
+  - id: protected_resources
+    severity: hard
+    description: Resources marked protected are never changed or removed.
+    rule: {kind: unchanged, select: {attributes: {protected: true}}}
+  - id: server_budget
+    severity: hard
+    description: Hourly cost of active servers stays within budget.
+    rule: {kind: sum, select: {type: server, status: active}, attribute: cost, op: "<=", value: 60}
+  - id: standard_service_min_servers
+    severity: soft
+    description: A standard service keeps at least one active server.
+    rule:
+      kind: count
+      for_each: {type: service, attributes: {criticality: standard}}
+      relation: {name: serves}
+      select: {type: server, status: active}
+      op: ">="
+      value: 1

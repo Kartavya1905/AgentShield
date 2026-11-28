@@ -41,6 +41,22 @@ def test_only_environments_import_environments():
             assert not bad, f"{rel} imports {bad}"
 
 
+ORACLE_ALLOWED = (
+    "agentshield.agents.runner",
+    "agentshield.agents.scenario",
+    "agentshield.twin.model",
+)
+
+
+def test_oracles_are_independent_of_the_safety_pipeline():
+    oracles = [(rel, tree) for rel, tree in modules() if rel.endswith("/oracle.py")]
+    assert oracles
+    for rel, tree in oracles:
+        internal = [m for m in imports(tree) if m.startswith("agentshield")]
+        bad = [m for m in internal if m not in ORACLE_ALLOWED]
+        assert not bad, f"{rel} imports {bad}"
+
+
 BANNED_CALLS = {"eval", "exec", "compile", "__import__"}
 BANNED_MODULES = {"pickle", "marshal", "shelve", "subprocess"}
 

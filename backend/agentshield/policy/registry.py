@@ -2,13 +2,13 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
-import yaml
 from pydantic import Field, StringConstraints, ValidationError, model_validator
 
 from agentshield.core.canonical import canonical_hash
 from agentshield.core.schemas import Identifier, StrictModel
+from agentshield.core.yamlsafe import YamlError, load_yaml
 from agentshield.policy.rules import CustomFn, CustomRule, Rule, evaluate_rule
 from agentshield.twin.model import EnvironmentState
 
@@ -40,35 +40,11 @@ class PolicyDocument(StrictModel):
         return self
 
 
-class _StrictLoader(yaml.SafeLoader):
-    """SafeLoader that also rejects aliases (expansion bombs) and duplicate keys (ambiguity)."""
-
-    def compose_node(self, parent: Any, index: Any) -> Any:
-        if self.check_event(yaml.AliasEvent):
-            raise PolicyError("YAML aliases are not allowed in policies")
-        return super().compose_node(parent, index)
-
-    def construct_mapping(self, node: Any, deep: bool = False) -> Any:
-        seen: set[Any] = set()
-        for key_node, _ in node.value:
-            key = self.construct_object(key_node, deep=deep)
-            try:
-                duplicate = key in seen
-            except TypeError as exc:
-                raise PolicyError("unhashable mapping key") from exc
-            if duplicate:
-                raise PolicyError(f"duplicate key {key!r}")
-            seen.add(key)
-        return super().construct_mapping(node, deep=deep)
-
-
 def parse_policy(text: str) -> PolicyDocument:
-    if len(text.encode("utf-8")) > MAX_POLICY_BYTES:
-        raise PolicyError("policy document too large")
     try:
-        data = yaml.load(text, Loader=_StrictLoader)  # noqa: S506 - SafeLoader subclass
-    except yaml.YAMLError as exc:
-        raise PolicyError(f"invalid YAML: {exc}") from exc
+        data = load_yaml(text, MAX_POLICY_BYTES)
+    except YamlError as exc:
+        raise PolicyError(str(exc)) from exc
     try:
         return PolicyDocument.model_validate(data)
     except ValidationError as exc:
