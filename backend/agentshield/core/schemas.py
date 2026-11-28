@@ -162,6 +162,8 @@ class ActionProposal(StrictModel):
     idempotency_key: Identifier
     # Client clock; requests outside the gateway replay window are rejected.
     requested_at: UtcDatetime
+    # Set when this proposal is a verified alternative to an earlier, blocked one.
+    replan_of: Identifier | None = None
 
 
 class NormalizedAction(StrictModel):

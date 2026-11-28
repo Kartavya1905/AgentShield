@@ -181,6 +181,26 @@ def _deploy(state: EnvironmentState, target, params: DeployParams) -> Delta:
     )
 
 
+# Alternatives: safer ways to pursue the same goal when an action is blocked.
+
+
+def _terminate_alternatives(_state, target, _params):
+    return [[("stop_server", target.key, {})]]
+
+
+def _scale_alternatives(state, target, params: ScaleParams):
+    scalable = [m for m in _members(state, target.key) if m.status in ("active", "stopped")]
+    return [
+        [("scale_cluster", target.key, {"desired": n})]
+        for n in range(params.desired + 1, len(scalable))
+    ]
+
+
+def _delete_database_alternatives(_state, target, _params):
+    backup = {"backup_id": f"{target.resource_id}-pre-delete"}
+    return [[("create_backup", target.key, backup), ("delete_database", target.key, {})]]
+
+
 def _spec(operation: str, target_type: str, effect, **kwargs) -> ActionSpec:
     return ActionSpec(TOOL, operation, target_type, effect, **kwargs)
 
@@ -194,6 +214,7 @@ SPECS: tuple[ActionSpec, ...] = (
         risk=RiskClass.HIGH,
         reversible=False,
         priority=1,
+        alternatives=_terminate_alternatives,
     ),
     _spec(
         "stop_server",
@@ -217,6 +238,7 @@ SPECS: tuple[ActionSpec, ...] = (
         params_model=ScaleParams,
         preconditions=_status_is("active"),
         writes=_scale_writes,
+        alternatives=_scale_alternatives,
     ),
     _spec(
         "delete_database",
@@ -226,6 +248,7 @@ SPECS: tuple[ActionSpec, ...] = (
         risk=RiskClass.CRITICAL,
         reversible=False,
         priority=1,
+        alternatives=_delete_database_alternatives,
     ),
     _spec(
         "create_database",

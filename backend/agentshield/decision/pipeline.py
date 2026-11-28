@@ -18,6 +18,7 @@ from agentshield.core.schemas import (
     SafetyModule,
 )
 from agentshield.decision.engine import Finding, decide, decision_digest
+from agentshield.decision.replanner import Replanner, replannable
 from agentshield.immune.service import AgentImmune
 from agentshield.passport.scope import Reason
 from agentshield.passport.service import Passport
@@ -84,6 +85,7 @@ class Pipeline:
         self.sentinel = sentinel
         self.sync = sync
         self.immune = immune
+        self.replanner: Replanner | None = None
         self._state = state
         self.mode = mode
         self._clock = clock
@@ -150,6 +152,13 @@ class Pipeline:
                 [(SafetyModule.DECISION_ENGINE, ReasonCode.INTERNAL_ERROR, type(exc).__name__)]
             )
         status, codes, module = decide(run.findings, approved)
+        alternatives = []
+        if status == DecisionStatus.BLOCK and self.reserves and replannable(codes):
+            alternatives = self._replan(action, bound, timings)
+            if alternatives:
+                status = DecisionStatus.REPLAN
+            else:
+                codes = (*codes, ReasonCode.NO_SAFE_ALTERNATIVE)
         versions = self._state.versions(_keys(action))
         policy_version = self._policy_version()
         ttl = {
@@ -162,6 +171,8 @@ class Pipeline:
             predicted = {**predicted, "approved_findings": [c.value for c in codes]}
         if status == DecisionStatus.DEFER:
             predicted = {**predicted, "waiting_on": list(run.waiting_on)}
+        if alternatives:
+            predicted = {**predicted, "alternatives": [a.to_dict() for a in alternatives]}
         decision = Decision(
             decision_id=new_id("dec"),
             action_id=action.action_id,
@@ -173,6 +184,7 @@ class Pipeline:
             state_versions=versions,
             policy_version=policy_version,
             predicted_consequences=predicted,
+            alternatives=tuple(a.alternative_id for a in alternatives),
             decided_at=now,
             expires_at=now + ttl if ttl else None,
             digest=decision_digest(
@@ -193,6 +205,15 @@ class Pipeline:
             run.waiting_on if status == DecisionStatus.DEFER else (),
             run.preempt if status == DecisionStatus.ALLOW else (),
         )
+
+    def _replan(self, action: NormalizedAction, bound: BoundAction, timings: dict[str, int]):
+        if self.replanner is None:
+            return []
+        try:
+            return _timed(timings, "replan", lambda: self.replanner.alternatives(action, bound))
+        except Exception:
+            # Fail closed: if replanning breaks, the original block simply stands.
+            return []
 
     def revalidate(
         self, action: NormalizedAction, bound: BoundAction, decision: Decision, approved: bool

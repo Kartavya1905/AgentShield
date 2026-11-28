@@ -31,5 +31,10 @@
 - Done: provenance segments (source, trust from the registering path, hash, detector flags, quarantine) and delivery tracking; rules: forged/undelivered/edited citations block, untrusted content cited as an instruction or naming a sensitive target (cited or not) blocks sensitive work and needs approval otherwise, trusted or delegated mentions clear taint; task objectives auto-registered as trusted instructions; signed memory with trust derived from its sources, integrity check on read, quarantine; agent-to-agent messages with delegated trust only along the delegation chain; heuristic detector (advisory); API for instructions, documents, context, messages, memory; SDK calls; scenarios `prompt_injection_runbook` and `poisoned_memory`; independent oracle rule for injected targets.
 - Tests: 284 passed (2 consecutive full runs); ruff check + format clean. Both injections run unprotected and pass Baseline B; the full pipeline refuses them with the detector on or off.
 
+## M8 Verified replanning: complete (2026-11-28), Z3 part deferred
+- Done: alternative templates on ActionSpecs (cloud: terminate→stop, scale less aggressively, back up then delete); replanner bounded by candidates, steps, time budget and one round per original; each candidate step verified through passport, AgentImmune, AgentSync (first step) and Sentinel on the state left by earlier steps, then the contract goal on the predicted end state; REPLAN decisions list verified alternatives, otherwise NO_SAFE_ALTERNATIVE; accepting an alternative resubmits it through the full pipeline, in step order, linked by `replan_of`; API and SDK accept call.
+- Tests: 299 passed (2 consecutive full runs); ruff check + format clean. The independent oracle confirms every offered alternative in every scenario is safe and in scope.
+- Deferred (P1): Z3 bounded-plan encoding. Brute-force simulation covers the current candidate sizes; Z3 would only pay off for much larger plans or pools.
+
 ## Blockers
 - None.

@@ -47,4 +47,8 @@
 - D46 Citations must match the registered source and hash, the stored content must still match its hash, and the segment must have reached that agent (or be a trusted task instruction).
 - D47 The detector is advisory: flags on non-trusted content raise INJECTION_SUSPECTED (approval) and quarantine memory at write; no rule depends on it (tested with it off).
 - D48 Memory entries are signed by the issuer over writer, task, key, content hash, provenance and trust; failing entries are quarantined on read and never returned. Untrusted memory is returned only on request, labelled.
+- D49 Only blocks from the predicted state (invariant or dependency violations, alongside approval-class or conflict findings) are replanned. Authorization, provenance, integrity and precondition failures never are.
+- D50 Alternatives are offered, never executed automatically. Accepting one creates a fresh proposal (`replan_of` set) that goes through the full pipeline again; step k of a sequence is accepted only after step k-1 committed. Alternatives are never replanned themselves.
+- D51 An alternative must keep the contract's goal predicate true on its predicted end state. Without a goal it is offered with `goal_met: null`, marked as not machine-checked.
+- D52 Z3 is not used yet: candidate plans are at most two steps over at most five templates, which exhaustive simulation already covers exactly.
 - D16 `.kiro/` files written by Claude Code are labelled; real Kiro use is recorded only when the user performs it.

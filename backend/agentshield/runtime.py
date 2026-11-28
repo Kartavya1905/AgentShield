@@ -8,6 +8,7 @@ from agentshield.blackbox.store import EventStore
 from agentshield.core.db import Database
 from agentshield.core.ids import utcnow
 from agentshield.decision.pipeline import Pipeline, SafetyMode
+from agentshield.decision.replanner import Replanner
 from agentshield.execution.gateway import ExecutionGateway
 from agentshield.gateway.service import Gateway
 from agentshield.immune.service import AgentImmune, ImmuneConfig
@@ -61,6 +62,9 @@ class Runtime:
         sync = AgentSync(state, adapter.registry)
         immune = AgentImmune(db, events, issuer, passport, clock, immune_config)
         pipeline = Pipeline(passport, sentinel, sync, immune, state, mode, clock)
+        pipeline.replanner = Replanner(
+            adapter.registry, passport, immune, sync, sentinel, state, clock
+        )
         gateway = Gateway(db, events, pipeline, adapter, state, clock)
         execution = ExecutionGateway(events, gateway, pipeline, adapter, state, clock)
         return cls(

@@ -184,7 +184,10 @@ def test_adopted_drift_feeds_later_decisions(env):
     )
     assert env.rt.state.committed().get("server:web-4").status == "crashed"
     blocked = submit(env, "stop_server", "server:web-2")
-    assert blocked.decision.reason_codes == (ReasonCode.INVARIANT_VIOLATION,)
+    assert blocked.decision.reason_codes == (
+        ReasonCode.INVARIANT_VIOLATION,
+        ReasonCode.NO_SAFE_ALTERNATIVE,
+    )
 
 
 def test_mode_a_checks_nothing():

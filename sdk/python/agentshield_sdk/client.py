@@ -187,3 +187,9 @@ class AgentShieldClient:
     def read_memory(self, task_id: str, include_untrusted: bool = False) -> list[dict[str, Any]]:
         query = f"?task_id={task_id}&include_untrusted={'true' if include_untrusted else 'false'}"
         return self._call("GET", "/memory" + query, "agent")["entries"]
+
+    def accept_alternative(
+        self, action_id: str, alternative_id: str, step: int = 0
+    ) -> dict[str, Any]:
+        path = f"/actions/{action_id}/alternatives/{alternative_id}/accept?step={step}"
+        return self._call("POST", path, "agent")

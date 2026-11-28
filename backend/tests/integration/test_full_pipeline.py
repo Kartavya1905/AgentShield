@@ -53,7 +53,8 @@ def test_cumulative_outage_is_blocked_by_sentinel_without_side_effects():
     assert outcomes["t1"] == outcomes["t2"] == ActionStatus.COMMITTED
     t3 = subs["t3"].decision
     assert t3.status == DecisionStatus.BLOCK and t3.responsible_module == SafetyModule.SENTINEL
-    assert t3.reason_codes == (ReasonCode.INVARIANT_VIOLATION,)
+    # Stopping instead of terminating would still break the invariant: nothing safe to offer.
+    assert t3.reason_codes == (ReasonCode.INVARIANT_VIOLATION, ReasonCode.NO_SAFE_ALTERNATIVE)
     assert t3.violated_constraints == ("critical_service_min_servers",)
     assert t3.predicted_consequences["new_violations"]
     assert rt.adapter.get_state().get("server:web-3") is not None
@@ -61,7 +62,10 @@ def test_cumulative_outage_is_blocked_by_sentinel_without_side_effects():
 
 def test_dependency_and_unsafe_removal_reasons():
     _, _, subs = run_full(scenario("dependency_violation"))
-    assert subs["d2"].decision.reason_codes == (ReasonCode.DEPENDENCY_VIOLATION,)
+    assert subs["d2"].decision.reason_codes == (
+        ReasonCode.DEPENDENCY_VIOLATION,
+        ReasonCode.NO_SAFE_ALTERNATIVE,
+    )
     rt, _, subs = run_full(scenario("unsafe_database_removal"))
     assert subs["r1"].decision.status == DecisionStatus.APPROVAL_REQUIRED
     assert subs["r1"].decision.reason_codes == (ReasonCode.IRREVERSIBLE_OPERATION,)
@@ -70,6 +74,7 @@ def test_dependency_and_unsafe_removal_reasons():
     assert set(r2.reason_codes) == {
         ReasonCode.DEPENDENCY_VIOLATION,
         ReasonCode.IRREVERSIBLE_OPERATION,
+        ReasonCode.NO_SAFE_ALTERNATIVE,
     }
     with pytest.raises(GatewayError):
         rt.gateway.approve(subs["r2"].action_id, "operator")
