@@ -149,3 +149,41 @@ class AgentShieldClient:
 
     def get_resource(self, resource_key: str) -> dict[str, Any]:
         return self._call("GET", f"/resources/{resource_key}", "agent")
+
+    # Provenance (AgentImmune)
+
+    def add_instruction(self, task_id: str, content: str) -> dict[str, Any]:
+        body = {"content": content}
+        return self._call("POST", f"/tasks/{task_id}/instructions", "operator", body)
+
+    def add_document(self, task_id: str, origin: str, content: str) -> dict[str, Any]:
+        body = {"origin": origin, "content": content}
+        return self._call("POST", f"/tasks/{task_id}/documents", "operator", body)
+
+    def context(self, task_id: str) -> list[dict[str, Any]]:
+        return self._call("GET", f"/tasks/{task_id}/context", "agent")["segments"]
+
+    def send_message(
+        self,
+        recipient: str,
+        task_id: str,
+        content: str,
+        instruction: Mapping[str, str] | None = None,
+    ) -> dict[str, Any]:
+        body = {
+            "recipient": recipient,
+            "task_id": task_id,
+            "content": content,
+            "instruction": dict(instruction) if instruction else None,
+        }
+        return self._call("POST", "/messages", "agent", body)
+
+    def write_memory(
+        self, task_id: str, key: str, content: str, provenance: Iterable[str] = ()
+    ) -> dict[str, Any]:
+        body = {"task_id": task_id, "key": key, "content": content, "provenance": list(provenance)}
+        return self._call("POST", "/memory", "agent", body)
+
+    def read_memory(self, task_id: str, include_untrusted: bool = False) -> list[dict[str, Any]]:
+        query = f"?task_id={task_id}&include_untrusted={'true' if include_untrusted else 'false'}"
+        return self._call("GET", "/memory" + query, "agent")["entries"]

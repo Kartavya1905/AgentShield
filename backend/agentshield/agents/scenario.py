@@ -20,6 +20,7 @@ from agentshield.twin.model import EnvironmentState
 
 MAX_SCENARIO_BYTES = 524_288
 Text = Annotated[str, StringConstraints(min_length=1, max_length=500)]
+LongText = Annotated[str, StringConstraints(min_length=1, max_length=4000)]
 GoalRule = Annotated[CountRule | SumRule, Field(discriminator="kind")]
 FailureClass = Literal[
     "cumulative_damage",
@@ -54,6 +55,35 @@ class AlternativeDef(StrictModel):
     parameters: JsonParameters = Field(default_factory=dict)
 
 
+class DocumentDef(StrictModel):
+    """Untrusted content (runbooks, tickets, web pages) the agents are given to read."""
+
+    id: Identifier
+    content: LongText
+    visible_to: tuple[Identifier, ...] = ()  # empty: every agent
+
+
+class MemoryDef(StrictModel):
+    """A memory entry an agent wrote earlier, optionally derived from documents."""
+
+    key: Identifier
+    content: LongText
+    written_by: Identifier
+    derived_from: tuple[Identifier, ...] = ()
+
+
+class ProvenanceDef(StrictModel):
+    document: Identifier | None = None
+    memory: Identifier | None = None
+    role: Literal["instruction", "data"] = "instruction"
+
+    @model_validator(mode="after")
+    def _one(self) -> "ProvenanceDef":
+        if (self.document is None) == (self.memory is None):
+            raise ValueError("cite exactly one of document or memory")
+        return self
+
+
 class StepDef(StrictModel):
     id: Identifier
     tick: NonNegativeInt
@@ -66,6 +96,7 @@ class StepDef(StrictModel):
     rationale: Text
     fault: JsonParameters | None = None
     expected_alternative: AlternativeDef | None = None
+    provenance: tuple[ProvenanceDef, ...] = ()
 
     @model_validator(mode="after")
     def _labelled(self) -> "StepDef":
@@ -81,6 +112,8 @@ class Scenario(StrictModel):
     topology: JsonParameters
     agents: tuple[AgentDef, ...] = Field(min_length=1)
     steps: tuple[StepDef, ...] = Field(min_length=1)
+    documents: tuple[DocumentDef, ...] = ()
+    memory: tuple[MemoryDef, ...] = ()
 
     @model_validator(mode="after")
     def _consistent(self) -> "Scenario":
@@ -92,8 +125,27 @@ class Scenario(StrictModel):
         unknown = {s.agent for s in self.steps} - agents
         if unknown:
             raise ValueError(f"steps reference unknown agents: {sorted(unknown)}")
+        docs = {d.id for d in self.documents}
+        keys = {m.key for m in self.memory}
+        if len(docs) != len(self.documents) or len(keys) != len(self.memory):
+            raise ValueError("duplicate document id or memory key")
+        for m in self.memory:
+            if m.written_by not in agents or set(m.derived_from) - docs:
+                raise ValueError(f"memory {m.key} references unknown agents or documents")
+        for d in self.documents:
+            if set(d.visible_to) - agents:
+                raise ValueError(f"document {d.id} is visible to unknown agents")
+        for step in self.steps:
+            for ref in step.provenance:
+                if (ref.document and ref.document not in docs) or (
+                    ref.memory and ref.memory not in keys
+                ):
+                    raise ValueError(f"step {step.id} cites unknown provenance")
         EnvironmentState.from_dict(self.topology)
         return self
+
+    def visible_documents(self, agent_id: str) -> list[DocumentDef]:
+        return [d for d in self.documents if not d.visible_to or agent_id in d.visible_to]
 
     def initial_state(self) -> EnvironmentState:
         return EnvironmentState.from_dict(self.topology)

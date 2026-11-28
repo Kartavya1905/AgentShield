@@ -284,3 +284,25 @@ class Passport:
                         "DO UPDATE SET used = used + 1",
                         (contract.contract_id, key),
                     )
+
+    # Queries used by other modules
+
+    def contracts_for(self, agent_id: str, task_id: str) -> list[AuthorizationContract]:
+        """Currently valid contracts held by an agent for a task."""
+        with self._db.read() as conn:
+            rows = conn.execute(
+                "SELECT contract_id FROM contracts WHERE agent_id = ? AND revoked_at IS NULL",
+                (agent_id,),
+            ).fetchall()
+        out = []
+        for (contract_id,) in rows:
+            contract = self.get(contract_id)
+            if contract and contract.task_id == task_id and not self.validity(contract):
+                out.append(contract)
+        return out
+
+    def lineage(self, contract_id: str) -> list[str]:
+        """The contract and its ancestors, nearest first; empty if the chain is broken."""
+        with self._db.read() as conn:
+            chain = self._chain(conn, contract_id)
+        return [c.contract_id for c, _ in chain] if chain else []

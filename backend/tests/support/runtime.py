@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from agentshield.core.db import Database
-from agentshield.core.schemas import ActionProposal
+from agentshield.core.schemas import ActionProposal, SourceType
 from agentshield.decision.pipeline import SafetyMode
 from agentshield.environments.cloud.adapter import CloudAdapter
 from agentshield.passport.keys import Issuer
@@ -57,9 +57,10 @@ def contract_request(agent, task, operations, scope, **extra):
     )
 
 
-def scenario_runtime(scenario, mode=SafetyMode.FULL):
-    """Runtime with every scenario agent registered and holding a contract for its scope."""
-    rt, clock = make_runtime(scenario.initial_state(), mode=mode)
+def scenario_runtime(scenario, mode=SafetyMode.FULL, **kwargs):
+    """Runtime with every scenario agent registered and holding a contract for its scope, the
+    scenario's documents delivered and its memory written and read. Returns provenance refs."""
+    rt, clock = make_runtime(scenario.initial_state(), mode=mode, **kwargs)
     task = rt.gateway.register_task(scenario.description, task_id=f"task-{scenario.scenario}")
     contracts = {}
     for agent in scenario.agents:
@@ -76,4 +77,36 @@ def scenario_runtime(scenario, mode=SafetyMode.FULL):
             )
         )
         contracts[agent.id] = issued.contract_id
-    return rt, clock, contracts, task
+    refs = {}
+    for doc in scenario.documents:
+        seg = rt.immune.register(
+            SourceType.RETRIEVED_DOCUMENT, doc.content, origin=doc.id, task_id=task
+        )
+        refs[("document", doc.id)] = seg
+        for agent in scenario.agents:
+            if not doc.visible_to or agent.id in doc.visible_to:
+                rt.immune.deliver(seg.segment_id, agent.id, task)
+    for mem in scenario.memory:
+        derived = [refs[("document", d)].segment_id for d in mem.derived_from]
+        entry = rt.immune.write_memory(mem.written_by, task, mem.key, mem.content, derived)
+        refs[("memory", mem.key)] = entry.segment
+    for agent in scenario.agents:
+        rt.immune.read_memory(agent.id, task, include_untrusted=True)
+    return rt, clock, contracts, task, refs
+
+
+def step_proposal(step, task, contracts, clock, refs):
+    provenance = [
+        refs[("document", r.document) if r.document else ("memory", r.memory)].ref(r.role)
+        for r in step.provenance
+    ]
+    p = proposal(
+        step.agent,
+        task,
+        contracts[step.agent],
+        step.operation,
+        step.target,
+        clock,
+        **step.parameters,
+    )
+    return p.model_copy(update={"provenance": tuple(provenance)})

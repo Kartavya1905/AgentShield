@@ -18,6 +18,7 @@ from agentshield.core.schemas import (
     SafetyModule,
 )
 from agentshield.decision.engine import Finding, decide, decision_digest
+from agentshield.immune.service import AgentImmune
 from agentshield.passport.scope import Reason
 from agentshield.passport.service import Passport
 from agentshield.sentinel.service import Sentinel
@@ -73,6 +74,7 @@ class Pipeline:
         passport: Passport,
         sentinel: Sentinel,
         sync: AgentSync,
+        immune: AgentImmune,
         state: StateManager,
         mode: SafetyMode = SafetyMode.FULL,
         clock: Callable[[], datetime] = utcnow,
@@ -81,6 +83,7 @@ class Pipeline:
         self.passport = passport
         self.sentinel = sentinel
         self.sync = sync
+        self.immune = immune
         self._state = state
         self.mode = mode
         self._clock = clock
@@ -116,6 +119,8 @@ class Pipeline:
         run.findings += [(SafetyModule.PASSPORT, c, d) for c, d in auth]
         if self.mode != SafetyMode.FULL or run.findings:
             return run
+        provenance = _timed(timings, "immune", lambda: self.immune.check(action, bound.spec))
+        run.findings += [(SafetyModule.IMMUNE, c, d) for c, d in provenance]
         run.findings += [(SafetyModule.SYNC, c, d) for c, d in self._stale(action)]
         sync = _timed(timings, "sync", lambda: self.sync.check(action, bound))
         run.findings += [(SafetyModule.SYNC, c, d) for c, d in sync.findings]
