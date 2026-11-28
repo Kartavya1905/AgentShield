@@ -63,6 +63,13 @@ class Database:
                     )
             return self.schema_version()
 
+    def copy_to_memory(self) -> "Database":
+        """An isolated in-memory copy, for what-if runs that must not touch the original."""
+        copy = Database(":memory:")
+        with self._lock:
+            self._conn.backup(copy._conn)
+        return copy
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()

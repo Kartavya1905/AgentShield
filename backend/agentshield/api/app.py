@@ -57,6 +57,8 @@ def create_app(
         try:
             yield
         finally:
+            # Export a signed anchor so truncation of the log can be detected later.
+            runtime.blackbox.checkpoint(settings.data_dir / "anchors.jsonl")
             db.close()
 
     app = FastAPI(title="AgentShield", version=__version__, lifespan=lifespan)

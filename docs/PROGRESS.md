@@ -36,5 +36,10 @@
 - Tests: 299 passed (2 consecutive full runs); ruff check + format clean. The independent oracle confirms every offered alternative in every scenario is safe and in scope.
 - Deferred (P1): Z3 bounded-plan encoding. Brute-force simulation covers the current candidate sizes; Z3 would only pay off for much larger plans or pools.
 
+## M9 AgentBlackBox: complete (2026-11-28)
+- Done: committed transitions written to the hash chain in the same transaction as the commit; event iteration and queries; anchors must still be contained in the chain; signed checkpoints exported to `data/anchors.jsonl` (on demand and at shutdown); timeline by action, task, agent, resource or event type; incident timelines; broader secret redaction; deterministic replay from the chain alone; counterfactual re-runs under mode A/B/C or extra policies on an in-memory copy; audit API (`/audit/*`); CLI `verify-log --anchors`, `anchor`, `replay`, `counterfactual --mode`.
+- Fixed: literal backspace characters had been written into new redaction regexes, silently disabling them; caught by a spot check before tests.
+- Tests: 318 passed (2 consecutive full runs); ruff check + format clean. Replay matches every recorded state in every scenario; counterfactual under Baseline B reproduces the cumulative outage that AgentShield blocked.
+
 ## Blockers
 - None.

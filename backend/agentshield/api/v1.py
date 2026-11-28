@@ -4,11 +4,15 @@ execute actions only through these endpoints."""
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import StringConstraints
+from pydantic import Field, StringConstraints
 
 from agentshield.api.auth import require_agent, require_operator
 from agentshield.api.errors import ApiError
+from agentshield.blackbox.counterfactual import counterfactual
+from agentshield.blackbox.replay import replay
+from agentshield.blackbox.service import Anchor
 from agentshield.core.schemas import ActionProposal, Identifier, SourceType, StrictModel
+from agentshield.decision.pipeline import SafetyMode
 from agentshield.execution.gateway import ExecutionError
 from agentshield.gateway.service import GatewayError, Submission
 from agentshield.immune.service import ImmuneError
@@ -349,3 +353,107 @@ def accept_alternative(
     except GatewayError as exc:
         raise ApiError(404 if exc.code == "NOT_FOUND" else 409, exc.code, str(exc)) from exc
     return _submission(sub)
+
+
+# AgentBlackBox: audit, investigation, replay, counterfactuals (operator only)
+
+
+class AnchorBody(StrictModel):
+    seq: Annotated[int, Field(ge=0)]
+    event_hash: Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{64}$")]
+    issuer: Identifier
+    signature: Annotated[str, StringConstraints(max_length=256)]
+    created_at: Annotated[str, StringConstraints(max_length=64)]
+
+
+class CounterfactualRequest(StrictModel):
+    mode: SafetyMode
+
+
+def _verification(result) -> dict:
+    return {
+        "ok": result.ok,
+        "checked": result.checked,
+        "head": {"seq": result.head.seq, "event_hash": result.head.event_hash},
+        "error_seq": result.error_seq,
+        "reason": result.reason,
+    }
+
+
+@router.get("/audit/verify")
+def audit_verify(request: Request, _: str = Depends(require_operator)) -> dict:
+    return _verification(_rt(request).blackbox.verify())
+
+
+@router.post("/audit/verify")
+def audit_verify_anchor(
+    body: AnchorBody, request: Request, _: str = Depends(require_operator)
+) -> dict:
+    return _verification(_rt(request).blackbox.verify(Anchor.from_dict(body.model_dump())))
+
+
+@router.post("/audit/checkpoint", status_code=201)
+def audit_checkpoint(request: Request, _: str = Depends(require_operator)) -> dict:
+    export = request.app.state.settings.data_dir / "anchors.jsonl"
+    return _rt(request).blackbox.checkpoint(export).to_dict()
+
+
+@router.get("/audit/events")
+def audit_events(
+    request: Request,
+    action_id: str | None = None,
+    task_id: str | None = None,
+    agent_id: str | None = None,
+    resource: str | None = None,
+    type_prefix: str | None = None,
+    after_seq: int = 0,
+    limit: int = 500,
+    _: str = Depends(require_operator),
+) -> dict:
+    try:
+        events = _rt(request).blackbox.timeline(
+            action_id=action_id,
+            task_id=task_id,
+            agent_id=agent_id,
+            resource=resource,
+            type_prefix=type_prefix,
+            after_seq=after_seq,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise ApiError(422, "SCHEMA_INVALID", str(exc)) from exc
+    return {"events": [e.model_dump(mode="json") for e in events]}
+
+
+@router.get("/audit/incidents")
+def audit_incidents(request: Request, _: str = Depends(require_operator)) -> dict:
+    return {"incidents": [e.model_dump(mode="json") for e in _rt(request).blackbox.incidents()]}
+
+
+@router.get("/audit/incidents/{seq}")
+def audit_incident(seq: int, request: Request, _: str = Depends(require_operator)) -> dict:
+    events = _rt(request).blackbox.incident_timeline(seq)
+    if not events:
+        raise ApiError(404, "NOT_FOUND", "unknown event")
+    return {"timeline": [e.model_dump(mode="json") for e in events]}
+
+
+@router.get("/audit/replay")
+def audit_replay(request: Request, _: str = Depends(require_operator)) -> dict:
+    rt = _rt(request)
+    report = replay(rt.events)
+    summary = report.summary()
+    summary["matches_committed_state"] = (
+        report.final is not None and report.final == rt.state.committed()
+    )
+    return summary
+
+
+@router.post("/audit/counterfactual")
+def audit_counterfactual(
+    body: CounterfactualRequest, request: Request, _: str = Depends(require_operator)
+) -> dict:
+    rt = _rt(request)
+    adapter_type = type(rt.adapter)
+    report = counterfactual(rt.db, rt.passport.issuer, adapter_type, body.mode)
+    return report.summary()

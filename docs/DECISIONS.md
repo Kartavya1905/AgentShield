@@ -51,4 +51,9 @@
 - D50 Alternatives are offered, never executed automatically. Accepting one creates a fresh proposal (`replan_of` set) that goes through the full pipeline again; step k of a sequence is accepted only after step k-1 committed. Alternatives are never replanned themselves.
 - D51 An alternative must keep the contract's goal predicate true on its predicted end state. Without a goal it is offered with `goal_met: null`, marked as not machine-checked.
 - D52 Z3 is not used yet: candidate plans are at most two steps over at most five templates, which exhaustive simulation already covers exactly.
+- D53 Every committed transition (load, commit, reconcile) is also an event in the hash chain, appended in the commit's own transaction, so replay needs nothing but the tamper-evident log.
+- D54 Replay is pure twin computation and cannot reach an adapter (enforced by an import test); it refuses to run on a chain that fails verification and reports per-step hash matches.
+- D55 Anchors are Ed25519-signed chain heads kept outside the database. Verification requires the anchored event to still be in the chain with its hash; a clean cut after the newest anchor remains undetectable.
+- D56 Counterfactuals run on an in-memory copy with a fresh simulator from the replayed initial state; the original database and environment are untouched. Recorded proposals come from the actions table but must match the payload hashes in the chain; original approvals are re-applied. Unrecorded agent behaviour is not modelled.
+- D57 Redaction scrubs secret-shaped keys and values before hashing. If redaction alters a recorded state change, replay reports that step as a mismatch rather than diverging silently.
 - D16 `.kiro/` files written by Claude Code are labelled; real Kiro use is recorded only when the user performs it.
