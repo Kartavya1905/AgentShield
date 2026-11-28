@@ -24,6 +24,10 @@ class Settings:
         return self.data_dir / "operator.token"
 
     @property
+    def viewer_token_path(self) -> Path:
+        return self.data_dir / "viewer.token"
+
+    @property
     def issuer_key_path(self) -> Path:
         return self.data_dir / "issuer.key"
 

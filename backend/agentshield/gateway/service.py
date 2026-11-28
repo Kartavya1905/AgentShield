@@ -426,7 +426,22 @@ class Gateway:
                 "SELECT body, status, decision, approved, waiting_on, deferrals FROM actions "
                 "WHERE status = 'AWAITING_APPROVAL' ORDER BY rowid"
             ).fetchall()
-        return [self._row_to_record(row) for row in rows]
+        pending = []
+        now = self._clock()
+        for record in map(self._row_to_record, rows):
+            expires = record.decision.expires_at
+            # Requests nobody answered in time leave the queue instead of lingering.
+            if expires is None or now >= expires:
+                action_id = record.action.action_id
+                if self._set_status(
+                    action_id, ActionStatus.AWAITING_APPROVAL, ActionStatus.EXPIRED
+                ):
+                    self._events.append(
+                        "decision.approval_expired", {}, Correlation(action_id=action_id)
+                    )
+                continue
+            pending.append(record)
+        return pending
 
     def approve(self, action_id: str, approver: str) -> Submission:
         record = self.get_action(action_id)

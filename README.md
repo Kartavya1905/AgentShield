@@ -30,6 +30,16 @@ Benchmark (A/B/C comparison; see `benchmarks/README.md`):
 .venv\Scripts\agentshield bench --seed 42
 ```
 
+Command Center (dashboard), in a second terminal:
+
+```powershell
+cd frontend
+npm install
+npm run dev
+```
+
+Open http://127.0.0.1:3700 and sign in with `backend\data\operator.token` (or `viewer.token` for read-only). To fill it with a short multi-agent story: `backend\.venv\Scripts\python scripts\seed_demo.py`.
+
 ## Kiro
 
 `.kiro/` holds steering, specs and hooks. Files marked "Authored by Claude Code" were written with Claude Code, not generated in Kiro.

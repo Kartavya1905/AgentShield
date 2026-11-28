@@ -60,4 +60,8 @@
 - D59 Rates use explicit denominators (None when empty). Safe steps that fail even unprotected are excluded. A false positive needs a refusal by the safety layer of a step that could have succeeded at that moment and that the oracle judges harmless on the actual state; refusals the oracle confirms are reported separately rather than hidden.
 - D60 The oracle judges a same-tick conflict unsafe only if one side is destructive; reversible changes racing on one resource are not counted as harm.
 - D61 Simulated participants are identical in every configuration: approve every approval request, accept the first alternative, submit same-tick steps together, fixed clock. Benchmark output is generated, not committed.
+- D62 Two local roles: viewer (read everything, change nothing) and operator. Tokens live in the gitignored data dir; the browser keeps the pasted token in sessionStorage only, never in URLs.
+- D63 The live stream is SSE read with fetch (EventSource cannot send an Authorization header), resuming from the last event id; pages refetch on coalesced stream events.
+- D64 Approval requests past their window are expired when the queue is listed, with an audit event.
+- D65 The frontend has no router or chart dependency in M11: hash navigation and plain bars keep the bundle small; Recharts and React Flow arrive with M12's views.
 - D16 `.kiro/` files written by Claude Code are labelled; real Kiro use is recorded only when the user performs it.

@@ -21,3 +21,4 @@
 - Operator token file permissions are best-effort on Windows.
 - Execution is serialized by one in-process lock; running several AgentShield processes against one database is not supported.
 - The simulated environment resets on restart; reconciliation reports and adopts the difference.
+- The dashboard is meant for localhost. Anyone who can read the data directory can read the tokens; there are no per-user accounts.
