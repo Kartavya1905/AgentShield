@@ -1,0 +1,29 @@
+# Never ignore .kiro/ (hackathon requirement).
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.hypothesis/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Local runtime data, secrets and keys
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+*.token
+*.key
+*.pem
+.env
+
+# Frontend
+node_modules/
+frontend/dist/
+frontend/test-results/
+frontend/playwright-report/

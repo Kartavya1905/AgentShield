@@ -1,0 +1,25 @@
+# AgentShield
+
+State-aware runtime safety middleware for autonomous AI agents. Agents propose actions; AgentShield checks authorization, instruction provenance, predicted and cumulative effects, and multi-agent conflicts before anything executes, and keeps a tamper-evident record. Runs fully local at $0.
+
+Status: early development (see docs/PROGRESS.md). Guarantees are limited to the encoded model; see docs/THREAT_MODEL.md.
+
+## Setup (Windows PowerShell, Python 3.12)
+
+```powershell
+cd backend
+py -3.12 -m venv .venv
+.venv\Scripts\python -m pip install -e ".[dev]"
+.venv\Scripts\python -m pytest
+.venv\Scripts\agentshield serve
+```
+
+The API listens on http://127.0.0.1:8700 (`/api/v1/health`). The first start writes an operator token to `backend/data/operator.token`. Verify the event log with `.venv\Scripts\agentshield verify-log`.
+
+## Kiro
+
+`.kiro/` holds steering, specs and hooks. Files marked "Authored by Claude Code" were written with Claude Code, not generated in Kiro.
+
+## License
+
+MIT
