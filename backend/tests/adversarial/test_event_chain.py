@@ -61,9 +61,7 @@ def test_rehashed_forgery_breaks_next_link(db, events):
             "prev_hash": row[4],
         }
     )
-    tamper(
-        db, "UPDATE events SET payload = ?, event_hash = ? WHERE seq = 3", ('{"i":99}', forged)
-    )
+    tamper(db, "UPDATE events SET payload = ?, event_hash = ? WHERE seq = 3", ('{"i":99}', forged))
     result = events.verify()
     assert not result.ok and result.error_seq == 4 and result.reason == "broken link"
 
