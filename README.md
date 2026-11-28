@@ -24,6 +24,12 @@ Audit tools (from `backend/`):
 .venv\Scripts\agentshield counterfactual --mode B
 ```
 
+Benchmark (A/B/C comparison; see `benchmarks/README.md`):
+
+```powershell
+.venv\Scripts\agentshield bench --seed 42
+```
+
 ## Kiro
 
 `.kiro/` holds steering, specs and hooks. Files marked "Authored by Claude Code" were written with Claude Code, not generated in Kiro.

@@ -7,6 +7,8 @@ Runtime safety middleware for AI agents (Kiroween 2026, Frankenstein). Plan: doc
 - Test: `.venv\Scripts\python -m pytest` (run targeted tests first)
 - Lint: `.venv\Scripts\python -m ruff check .` and `.venv\Scripts\python -m ruff format .`
 - Serve: `.venv\Scripts\agentshield serve` (127.0.0.1:8700). Frontend port: 3700.
+- Setup also needs the SDK: `.venv\Scripts\python -m pip install -e ..\sdk\python`
+- Benchmark: `.venv\Scripts\agentshield bench --seed 42` (writes benchmarks/results/latest)
 
 ## Rules
 - $0 only: free, local, open-source. Deterministic mode must work with no LLM, GPU, key or network.
