@@ -95,6 +95,8 @@ class ReasonCode(StrEnum):
     UNSUPPORTED_ACTION = "UNSUPPORTED_ACTION"
     DUPLICATE_REQUEST = "DUPLICATE_REQUEST"
     AGENT_UNKNOWN = "AGENT_UNKNOWN"
+    IDENTITY_MISMATCH = "IDENTITY_MISMATCH"
+    TASK_UNKNOWN = "TASK_UNKNOWN"
     CONTRACT_INVALID = "CONTRACT_INVALID"
     CONTRACT_EXPIRED = "CONTRACT_EXPIRED"
     CONTRACT_REVOKED = "CONTRACT_REVOKED"
@@ -150,6 +152,8 @@ class ActionProposal(StrictModel):
     expected_effects: tuple[ShortText, ...] = Field(default=(), max_length=32)
     observed_state_version: NonNegativeInt | None = None
     idempotency_key: Identifier
+    # Client clock; requests outside the gateway replay window are rejected.
+    requested_at: UtcDatetime
 
 
 class NormalizedAction(StrictModel):
@@ -194,6 +198,7 @@ class AuthorizationContract(StrictModel):
     schema_version: Literal["1"] = SCHEMA_VERSION
     contract_id: Identifier
     agent_id: Identifier
+    task_id: Identifier
     issuer: Identifier
     objective: Annotated[str, StringConstraints(min_length=1, max_length=1000)]
     goal: JsonParameters | None = None

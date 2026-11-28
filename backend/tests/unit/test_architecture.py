@@ -36,7 +36,8 @@ def test_core_imports_only_core():
 
 def test_only_environments_import_environments():
     for rel, tree in modules():
-        if not rel.startswith("environments/"):
+        # Composition roots (API, CLI) may wire environments in; safety modules may not.
+        if not rel.startswith(("environments/", "api/")) and rel != "cli.py":
             bad = [m for m in imports(tree) if m.startswith("agentshield.environments")]
             assert not bad, f"{rel} imports {bad}"
 

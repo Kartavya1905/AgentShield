@@ -5,7 +5,7 @@ import os
 import secrets
 from pathlib import Path
 
-from fastapi import Depends, Request
+from fastapi import Depends, Header, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from agentshield.api.errors import ApiError
@@ -41,3 +41,18 @@ def require_operator(
     ):
         raise ApiError(401, "UNAUTHORIZED", "invalid or missing operator token")
     return "operator"
+
+
+def require_agent(
+    request: Request,
+    agent_id: str | None = Header(default=None, alias="X-AgentShield-Agent"),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_bearer),
+) -> str:
+    gateway = request.app.state.runtime.gateway
+    if (
+        not agent_id
+        or credentials is None
+        or not gateway.authenticate(agent_id, credentials.credentials)
+    ):
+        raise ApiError(401, "UNAUTHORIZED", "invalid or missing agent credentials")
+    return agent_id

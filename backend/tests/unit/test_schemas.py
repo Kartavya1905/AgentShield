@@ -24,6 +24,7 @@ def proposal(**overrides):
         "target": {"resource_type": "server", "resource_id": "web-1"},
         "authorization_ref": "contract-1",
         "idempotency_key": "req-1",
+        "requested_at": NOW,
     }
     data.update(overrides)
     return ActionProposal.model_validate(data)
@@ -33,6 +34,7 @@ def contract(**overrides):
     data = {
         "contract_id": "contract-1",
         "agent_id": "agent-cost-1",
+        "task_id": "task-1",
         "issuer": "operator",
         "objective": "reduce cost",
         "permitted_tools": ["cloud"],

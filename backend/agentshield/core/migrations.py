@@ -81,4 +81,50 @@ MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             )""",
         ),
     ),
+    (
+        3,
+        (
+            """CREATE TABLE agents (
+                agent_id TEXT PRIMARY KEY,
+                role TEXT NOT NULL,
+                credential_hash TEXT NOT NULL,
+                status TEXT NOT NULL CHECK (status IN ('active', 'disabled')),
+                created_at TEXT NOT NULL
+            )""",
+            """CREATE TABLE tasks (
+                task_id TEXT PRIMARY KEY,
+                parent_task_id TEXT REFERENCES tasks (task_id),
+                objective TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )""",
+            """CREATE TABLE contracts (
+                contract_id TEXT PRIMARY KEY,
+                agent_id TEXT NOT NULL,
+                parent_contract_id TEXT,
+                nonce TEXT NOT NULL UNIQUE,
+                body TEXT NOT NULL,
+                revoked_at TEXT,
+                revoked_reason TEXT
+            )""",
+            """CREATE TABLE contract_usage (
+                contract_id TEXT NOT NULL,
+                usage_key TEXT NOT NULL,
+                used INTEGER NOT NULL,
+                PRIMARY KEY (contract_id, usage_key)
+            )""",
+            """CREATE TABLE actions (
+                action_id TEXT PRIMARY KEY,
+                agent_id TEXT NOT NULL,
+                idempotency_key TEXT NOT NULL,
+                payload_hash TEXT NOT NULL,
+                contract_id TEXT NOT NULL,
+                body TEXT NOT NULL,
+                status TEXT NOT NULL,
+                decision TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                UNIQUE (agent_id, idempotency_key)
+            )""",
+        ),
+    ),
 )

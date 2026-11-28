@@ -1,0 +1,129 @@
+import pytest
+from agentshield_sdk import AgentShieldClient, AgentShieldError
+from fastapi.testclient import TestClient
+
+from agentshield.api.app import create_app
+from agentshield.core.config import Settings
+
+
+@pytest.fixture
+def ops(tmp_path):
+    with TestClient(create_app(Settings(data_dir=tmp_path))) as http:
+        token = (tmp_path / "operator.token").read_text(encoding="utf-8")
+        client = AgentShieldClient(operator_token=token, http=http)
+        client.register_task("trim cost", task_id="task-1")
+        yield client
+
+
+def agent(ops, agent_id, scope=("server:web-*",), **extra):
+    reg = ops.register_agent(agent_id, "cost_optimization")
+    contract = ops.issue_contract(
+        agent_id=agent_id,
+        task_id="task-1",
+        objective="trim cost",
+        permitted_tools=["cloud"],
+        permitted_operations=["stop_server", "start_server"],
+        allowed_resources=list(scope),
+        **extra,
+    )
+    return ops.as_agent(agent_id, reg["credential"]), contract["contract_id"]
+
+
+def test_end_to_end_through_the_sdk(ops):
+    cost, contract = agent(ops, "cost")
+    sub = cost.propose(
+        task_id="task-1",
+        contract_id=contract,
+        tool="cloud",
+        operation="stop_server",
+        target="server:web-1",
+    )
+    assert sub["decision"]["status"] == "ALLOW"
+    assert cost.execute(sub["action_id"])["status"] == "COMMITTED"
+    assert cost.get_action(sub["action_id"])["status"] == "COMMITTED"
+    blocked = cost.propose(
+        task_id="task-1",
+        contract_id=contract,
+        tool="cloud",
+        operation="stop_server",
+        target="server:batch-1",
+    )
+    assert blocked["decision"]["reason_codes"] == ["RESOURCE_NOT_PERMITTED"]
+    with pytest.raises(AgentShieldError) as err:
+        cost.execute(blocked["action_id"])
+    assert err.value.status == 409
+
+
+def test_authentication_required(ops):
+    cost, contract = agent(ops, "cost")
+    with pytest.raises(AgentShieldError) as err:
+        AgentShieldClient(http=ops._http, agent_id="cost", agent_credential="wrong").get_action("x")
+    assert err.value.status == 401
+    with pytest.raises(AgentShieldError) as err:
+        cost.as_agent("cost", "wrong").register_agent("x", "y")
+    assert err.value.code == "CLIENT"
+    raw = ops._http.post("/api/v1/agents", json={"agent_id": "x", "role": "y"})
+    assert raw.status_code == 401
+
+
+def test_agents_cannot_see_or_run_each_others_actions(ops):
+    cost, contract = agent(ops, "cost")
+    other, _ = agent(ops, "other")
+    sub = cost.propose(
+        task_id="task-1",
+        contract_id=contract,
+        tool="cloud",
+        operation="stop_server",
+        target="server:web-1",
+    )
+    for call in (other.get_action, other.execute):
+        with pytest.raises(AgentShieldError) as err:
+            call(sub["action_id"])
+        assert err.value.status in (403, 404)
+
+
+def test_malformed_and_oversized_bodies(ops):
+    cost, _ = agent(ops, "cost")
+    headers = {"Authorization": f"Bearer {cost._agent_credential}", "X-AgentShield-Agent": "cost"}
+    bad = ops._http.post(
+        "/api/v1/actions", json={"agent_id": "cost", "shell": "rm -rf /"}, headers=headers
+    )
+    assert bad.status_code == 422 and bad.json()["error"]["code"] == "SCHEMA_INVALID"
+    huge = ops._http.post("/api/v1/actions", content=b"x" * 70_000, headers=headers)
+    assert huge.status_code == 413
+
+
+def test_delegation_and_revocation_over_the_api(ops):
+    lead, contract = agent(ops, "lead", may_delegate=True, max_delegation_depth=1)
+    helper_reg = ops.register_agent("helper", "cost_optimization")
+    helper = ops.as_agent("helper", helper_reg["credential"])
+    child = lead.delegate_contract(
+        contract,
+        agent_id="helper",
+        task_id="task-1",
+        objective="stop one server",
+        permitted_tools=["cloud"],
+        permitted_operations=["stop_server"],
+        allowed_resources=["server:web-2"],
+    )
+    with pytest.raises(AgentShieldError) as err:
+        lead.delegate_contract(
+            contract,
+            agent_id="helper",
+            task_id="task-1",
+            objective="too wide",
+            permitted_tools=["cloud"],
+            permitted_operations=["stop_server"],
+            allowed_resources=["*"],
+        )
+    assert err.value.code == "DELEGATION_NOT_PERMITTED"
+    assert ops.revoke_contract(contract, "done")
+    sub = helper.propose(
+        task_id="task-1",
+        contract_id=child["contract_id"],
+        tool="cloud",
+        operation="stop_server",
+        target="server:web-2",
+    )
+    assert "CONTRACT_REVOKED" in sub["decision"]["reason_codes"]
+    assert ops.get_contract(child["contract_id"])["problems"]

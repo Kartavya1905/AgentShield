@@ -3,6 +3,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULT_DATA_DIR = Path(__file__).resolve().parents[2] / "data"
+REPO_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_TOPOLOGY = REPO_ROOT / "scenarios" / "cloud" / "topologies" / "standard.yaml"
 
 
 @dataclass(frozen=True)
@@ -11,6 +13,7 @@ class Settings:
     host: str = "127.0.0.1"
     port: int = 8700
     cors_origins: tuple[str, ...] = ("http://localhost:3700",)
+    topology_path: Path = DEFAULT_TOPOLOGY
 
     @property
     def db_path(self) -> Path:
@@ -19,6 +22,10 @@ class Settings:
     @property
     def operator_token_path(self) -> Path:
         return self.data_dir / "operator.token"
+
+    @property
+    def issuer_key_path(self) -> Path:
+        return self.data_dir / "issuer.key"
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -29,4 +36,5 @@ class Settings:
             host=env.get("AGENTSHIELD_HOST", "127.0.0.1"),
             port=int(env.get("AGENTSHIELD_PORT", "8700")),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
+            topology_path=Path(env.get("AGENTSHIELD_TOPOLOGY", str(DEFAULT_TOPOLOGY))),
         )
