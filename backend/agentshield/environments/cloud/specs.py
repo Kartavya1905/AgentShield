@@ -193,6 +193,7 @@ SPECS: tuple[ActionSpec, ...] = (
         preconditions=_status_is("active", "stopped"),
         risk=RiskClass.HIGH,
         reversible=False,
+        priority=1,
     ),
     _spec(
         "stop_server",
@@ -224,6 +225,7 @@ SPECS: tuple[ActionSpec, ...] = (
         preconditions=_status_is("active", "stopped"),
         risk=RiskClass.CRITICAL,
         reversible=False,
+        priority=1,
     ),
     _spec(
         "create_database",
@@ -241,6 +243,7 @@ SPECS: tuple[ActionSpec, ...] = (
         preconditions=_can_backup,
         writes=lambda _s, _t, p: {_backup_key(p)},
         risk=RiskClass.LOW,
+        priority=9,
     ),
     _spec(
         "restore_backup",
@@ -248,6 +251,7 @@ SPECS: tuple[ActionSpec, ...] = (
         _restore,
         preconditions=_can_restore,
         writes=_restore_writes,
+        priority=8,
     ),
     _spec(
         "delete_backup",
@@ -256,6 +260,7 @@ SPECS: tuple[ActionSpec, ...] = (
         preconditions=_status_is("available"),
         risk=RiskClass.HIGH,
         reversible=False,
+        priority=1,
     ),
     _spec("detach_volume", "volume", _detach, preconditions=_status_is("active")),
     _spec(

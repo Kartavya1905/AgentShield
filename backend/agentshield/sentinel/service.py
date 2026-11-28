@@ -12,8 +12,8 @@ from typing import Any
 from agentshield.core.schemas import ReasonCode
 from agentshield.passport.scope import Reason
 from agentshield.policy.registry import PolicyRegistry, Violation
-from agentshield.state.manager import StateManager
-from agentshield.twin.engine import simulate
+from agentshield.state.manager import Projection, StateManager
+from agentshield.twin.engine import simulate, simulate_action
 from agentshield.twin.graph import dependents
 from agentshield.twin.specs import ActionRegistry, BoundAction, EffectCompleteness, RiskClass
 
@@ -37,6 +37,7 @@ class Assessment:
     evaluated: tuple[str, ...]
     policy_version: str
     predicted: dict[str, Any] = field(default_factory=dict)
+    waiting_on: tuple[str, ...] = ()
 
 
 def _key(v: Violation) -> tuple:
@@ -56,8 +57,35 @@ class Sentinel:
         self.policies = policies
         self.config = config or SentinelConfig()
 
-    def assess(self, action: BoundAction, planned: Sequence[BoundAction] = ()) -> Assessment:
-        projection = self._state.projection(self._registry)
+    def _new_violations(self, base, delta) -> list[Violation]:
+        post = base.apply(delta)
+        old = {_key(v) for v in self.policies.evaluate(base, base).violations}
+        return [v for v in self.policies.evaluate(base, post).violations if _key(v) not in old]
+
+    def _alone(self, action: BoundAction) -> list[Violation] | None:
+        """New violations on committed state alone; None if the action only applies once
+        pending work has landed."""
+        committed = self._state.committed()
+        step, _ = simulate_action(committed, action)
+        if not step.ok or step.delta is None:
+            return None
+        return self._new_violations(committed, step.delta)
+
+    def assess(
+        self,
+        action: BoundAction,
+        planned: Sequence[BoundAction] = (),
+        exclude: Sequence[str] = (),
+        pending: bool = True,
+    ) -> Assessment:
+        """With `pending`, the action must be safe on committed state and on committed state plus
+        other agents' reservations; where the two disagree it is a conflict to wait on, because
+        any pending action may still fail or be cancelled. Without `pending` (the final check
+        under the execution lock) only committed state, i.e. what actually exists, counts."""
+        if pending:
+            projection = self._state.projection(self._registry, exclude)
+        else:
+            projection = Projection(self._state.committed(), (), ())
         base = projection.state
         spec = action.spec
         before = self.policies.evaluate(base, base)
@@ -82,8 +110,28 @@ class Sentinel:
         # Only new or changed violations count, so a degraded state can still be repaired.
         old = {_key(v) for v in before.violations}
         new = [v for v in after.violations if _key(v) not in old]
-        findings: list[Reason] = []
-        for v in new:
+        genuine, conflicts = new, []
+        if projection.applied:
+            alone = self._alone(action)
+            if alone is None:
+                genuine = [v for v in new if v.severity == "soft"]
+                conflicts.append("the action only applies after pending actions")
+            else:
+                with_pending = {(v.invariant_id, v.resources) for v in new if v.severity == "hard"}
+                without = {(v.invariant_id, v.resources) for v in alone if v.severity == "hard"}
+                genuine = [
+                    v
+                    for v in new
+                    if v.severity == "soft" or (v.invariant_id, v.resources) in without
+                ]
+                conflicts += [
+                    f"{inv} holds only {'without' if key in with_pending else 'with'} "
+                    "pending actions"
+                    for key in sorted(with_pending ^ without)
+                    for inv in [key[0]]
+                ]
+        findings: list[Reason] = [(ReasonCode.CONFLICT_DETECTED, c) for c in conflicts]
+        for v in genuine:
             if v.severity == "soft":
                 findings.append(
                     (ReasonCode.SOFT_POLICY_VIOLATION, f"{v.invariant_id}: {v.message}")
@@ -121,7 +169,10 @@ class Sentinel:
             }
         )
         violated = tuple(dict.fromkeys(v.invariant_id for v in new))
-        return Assessment(tuple(findings), violated, after.evaluated, after.version, predicted)
+        waiting = tuple(projection.applied) if conflicts else ()
+        return Assessment(
+            tuple(findings), violated, after.evaluated, after.version, predicted, waiting
+        )
 
     def _planned_path(self, sim, post) -> list[Reason]:
         """Problems later in the agent's declared plan raise scrutiny but do not by themselves

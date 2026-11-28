@@ -15,6 +15,7 @@ from agentshield.passport.service import Passport
 from agentshield.policy.registry import PolicyRegistry
 from agentshield.sentinel.service import Sentinel, SentinelConfig
 from agentshield.state.manager import StateManager
+from agentshield.sync.service import AgentSync
 from agentshield.twin.adapter import EnvironmentAdapter
 
 
@@ -54,7 +55,8 @@ class Runtime:
             )
         passport = Passport(db, events, issuer, clock)
         sentinel = Sentinel(state, adapter.registry, policies, sentinel_config)
-        pipeline = Pipeline(passport, sentinel, state, mode, clock)
+        sync = AgentSync(state, adapter.registry)
+        pipeline = Pipeline(passport, sentinel, sync, state, mode, clock)
         gateway = Gateway(db, events, pipeline, adapter, state, clock)
         execution = ExecutionGateway(events, gateway, pipeline, adapter, state, clock)
         return cls(

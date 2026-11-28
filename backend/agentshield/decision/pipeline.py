@@ -22,10 +22,12 @@ from agentshield.passport.scope import Reason
 from agentshield.passport.service import Passport
 from agentshield.sentinel.service import Sentinel
 from agentshield.state.manager import StateManager
+from agentshield.sync.service import AgentSync
 from agentshield.twin.specs import BoundAction
 
 DECISION_TTL = timedelta(seconds=60)
 APPROVAL_TTL = timedelta(minutes=15)
+DEFER_TTL = timedelta(minutes=5)
 
 
 class SafetyMode(StrEnum):
@@ -39,10 +41,30 @@ class Evaluation:
     decision: Decision
     details: tuple[str, ...]
     timings_us: dict[str, int] = field(default_factory=dict)
+    waiting_on: tuple[str, ...] = ()
+    preempt: tuple[str, ...] = ()
+
+
+@dataclass
+class _Run:
+    findings: list[Finding] = field(default_factory=list)
+    predicted: dict[str, Any] = field(default_factory=dict)
+    evaluated: tuple[str, ...] = ()
+    violated: tuple[str, ...] = ()
+    waiting_on: tuple[str, ...] = ()
+    preempt: tuple[str, ...] = ()
 
 
 def _keys(action: NormalizedAction) -> list[str]:
     return sorted({r.key for r in (*action.read_set, *action.write_set)})
+
+
+def _timed(timings: dict[str, int], name: str, fn: Callable[[], Any]) -> Any:
+    start = time.perf_counter_ns()
+    try:
+        return fn()
+    finally:
+        timings[name] = (time.perf_counter_ns() - start) // 1000
 
 
 class Pipeline:
@@ -50,6 +72,7 @@ class Pipeline:
         self,
         passport: Passport,
         sentinel: Sentinel,
+        sync: AgentSync,
         state: StateManager,
         mode: SafetyMode = SafetyMode.FULL,
         clock: Callable[[], datetime] = utcnow,
@@ -57,10 +80,16 @@ class Pipeline:
     ) -> None:
         self.passport = passport
         self.sentinel = sentinel
+        self.sync = sync
         self._state = state
         self.mode = mode
         self._clock = clock
-        self._ttl = decision_ttl
+        self.decision_ttl = decision_ttl
+
+    @property
+    def reserves(self) -> bool:
+        """Only the full pipeline tracks pending work as reservations."""
+        return self.mode == SafetyMode.FULL
 
     def _contract_hash(self, action: NormalizedAction) -> str | None:
         contract = self.passport.get(action.proposal.authorization_ref)
@@ -69,29 +98,39 @@ class Pipeline:
     def _policy_version(self) -> str | None:
         return self.sentinel.policies.version if self.mode == SafetyMode.FULL else None
 
-    def _findings(
-        self, action: NormalizedAction, bound: BoundAction, timings: dict[str, int]
-    ) -> tuple[list[Finding], dict[str, Any], tuple[str, ...], tuple[str, ...]]:
-        findings: list[Finding] = []
-        predicted: dict[str, Any] = {}
-        evaluated: tuple[str, ...] = ()
-        violated: tuple[str, ...] = ()
+    def _stale(self, action: NormalizedAction) -> list[Reason]:
+        observed = action.proposal.observed_state_version
+        if observed is None:
+            return []
+        key = action.proposal.target.key
+        current = self._state.versions([key])[key]
+        if current == observed:
+            return []
+        return [(ReasonCode.STALE_STATE, f"{key} is at v{current}, proposal saw v{observed}")]
+
+    def _run(self, action: NormalizedAction, bound: BoundAction, timings: dict[str, int]) -> _Run:
+        run = _Run()
         if self.mode == SafetyMode.UNPROTECTED:
-            return findings, predicted, evaluated, violated
-        start = time.perf_counter_ns()
-        findings += [(SafetyModule.PASSPORT, c, d) for c, d in self.passport.authorize(action)]
-        timings["passport"] = (time.perf_counter_ns() - start) // 1000
-        if self.mode == SafetyMode.FULL and not findings:
-            start = time.perf_counter_ns()
-            assessment = self.sentinel.assess(bound)
-            timings["sentinel"] = (time.perf_counter_ns() - start) // 1000
-            findings += [(SafetyModule.SENTINEL, c, d) for c, d in assessment.findings]
-            predicted, evaluated, violated = (
-                assessment.predicted,
-                assessment.evaluated,
-                assessment.violated,
-            )
-        return findings, predicted, evaluated, violated
+            return run
+        auth = _timed(timings, "passport", lambda: self.passport.authorize(action))
+        run.findings += [(SafetyModule.PASSPORT, c, d) for c, d in auth]
+        if self.mode != SafetyMode.FULL or run.findings:
+            return run
+        run.findings += [(SafetyModule.SYNC, c, d) for c, d in self._stale(action)]
+        sync = _timed(timings, "sync", lambda: self.sync.check(action, bound))
+        run.findings += [(SafetyModule.SYNC, c, d) for c, d in sync.findings]
+        exclude = (action.action_id, *sync.preempt)
+        assessment = _timed(
+            timings, "sentinel", lambda: self.sentinel.assess(bound, exclude=exclude)
+        )
+        run.findings += [(SafetyModule.SENTINEL, c, d) for c, d in assessment.findings]
+        run.predicted = dict(assessment.predicted)
+        if sync.conflicts:
+            run.predicted["conflicts"] = [c.to_dict() for c in sync.conflicts]
+        run.evaluated, run.violated = assessment.evaluated, assessment.violated
+        run.waiting_on = tuple(dict.fromkeys((*sync.waiting_on, *assessment.waiting_on)))
+        run.preempt = sync.preempt
+        return run
 
     def evaluate(
         self, action: NormalizedAction, bound: BoundAction, approved: bool = False
@@ -99,33 +138,38 @@ class Pipeline:
         now = self._clock()
         timings: dict[str, int] = {}
         try:
-            findings, predicted, evaluated, violated = self._findings(action, bound, timings)
+            run = self._run(action, bound, timings)
         except Exception as exc:
             # Fail closed: a module that cannot finish its check blocks the action.
-            findings = [
-                (SafetyModule.DECISION_ENGINE, ReasonCode.INTERNAL_ERROR, type(exc).__name__)
-            ]
-            predicted, evaluated, violated = {}, (), ()
-        status, codes, module = decide(findings, approved)
+            run = _Run(
+                [(SafetyModule.DECISION_ENGINE, ReasonCode.INTERNAL_ERROR, type(exc).__name__)]
+            )
+        status, codes, module = decide(run.findings, approved)
         versions = self._state.versions(_keys(action))
         policy_version = self._policy_version()
-        live = status in (DecisionStatus.ALLOW, DecisionStatus.APPROVAL_REQUIRED)
-        ttl = APPROVAL_TTL if status == DecisionStatus.APPROVAL_REQUIRED else self._ttl
+        ttl = {
+            DecisionStatus.ALLOW: self.decision_ttl,
+            DecisionStatus.APPROVAL_REQUIRED: APPROVAL_TTL,
+            DecisionStatus.DEFER: DEFER_TTL,
+        }.get(status)
+        predicted = run.predicted
         if approved:
             predicted = {**predicted, "approved_findings": [c.value for c in codes]}
+        if status == DecisionStatus.DEFER:
+            predicted = {**predicted, "waiting_on": list(run.waiting_on)}
         decision = Decision(
             decision_id=new_id("dec"),
             action_id=action.action_id,
             status=status,
             reason_codes=codes,
             responsible_module=module,
-            evaluated_policies=evaluated,
-            violated_constraints=() if status == DecisionStatus.ALLOW else violated,
+            evaluated_policies=run.evaluated,
+            violated_constraints=() if status == DecisionStatus.ALLOW else run.violated,
             state_versions=versions,
             policy_version=policy_version,
             predicted_consequences=predicted,
             decided_at=now,
-            expires_at=now + ttl if live else None,
+            expires_at=now + ttl if ttl else None,
             digest=decision_digest(
                 action_id=action.action_id,
                 payload_hash=action.payload_hash,
@@ -137,7 +181,13 @@ class Pipeline:
             if status == DecisionStatus.ALLOW
             else None,
         )
-        return Evaluation(decision, tuple(d for _, _, d in findings), timings)
+        return Evaluation(
+            decision,
+            tuple(d for _, _, d in run.findings),
+            timings,
+            run.waiting_on if status == DecisionStatus.DEFER else (),
+            run.preempt if status == DecisionStatus.ALLOW else (),
+        )
 
     def revalidate(
         self, action: NormalizedAction, bound: BoundAction, decision: Decision, approved: bool
@@ -168,8 +218,8 @@ class Pipeline:
         reasons = self.passport.authorize(action)
         if reasons or self.mode != SafetyMode.FULL:
             return reasons
-        # Re-predict on the latest committed state and reservations.
-        assessment = self.sentinel.assess(bound)
+        # Under the execution lock, judge against what actually exists right now.
+        assessment = self.sentinel.assess(bound, pending=False)
         findings = [(SafetyModule.SENTINEL, c, d) for c, d in assessment.findings]
         status, _, _ = decide(findings, approved)
         return [] if status == DecisionStatus.ALLOW else list(assessment.findings)

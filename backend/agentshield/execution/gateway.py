@@ -57,6 +57,13 @@ class ExecutionGateway:
         self._lock = threading.Lock()
 
     def execute(self, action_id: str, agent_id: str) -> ExecutionReport:
+        try:
+            return self._execute(action_id, agent_id)
+        finally:
+            # Whatever happened, released reservations may unblock waiting actions.
+            self._gateway.process_deferred()
+
+    def _execute(self, action_id: str, agent_id: str) -> ExecutionReport:
         record = self._gateway.get_action(action_id)
         if record is None:
             raise ExecutionError(ReasonCode.SCHEMA_INVALID, f"unknown action {action_id}")
@@ -84,8 +91,12 @@ class ExecutionGateway:
             problems = self._pipeline.revalidate(
                 record.action, bound, record.decision, record.approved
             )
+            reserves = self._pipeline.reserves
+            if not problems and reserves and not self._state.mark_executing(action_id):
+                problems = [(ReasonCode.DECISION_EXPIRED, "reservation expired or was taken")]
             if problems:
                 self._gateway.transition(action_id, ActionStatus.EXPIRED)
+                self._state.release(action_id)
                 details = tuple(detail for _, detail in problems)
                 self._events.append(
                     "execution.refused",
@@ -94,7 +105,8 @@ class ExecutionGateway:
                 )
                 return ExecutionReport(action_id, ActionStatus.EXPIRED, details[0], (), details)
             if not self._gateway.transition(action_id, ActionStatus.EXECUTING):
-                raise ExecutionError(ReasonCode.DUPLICATE_REQUEST, "action is already executing")
+                self._state.release(action_id)
+                raise ExecutionError(ReasonCode.DUPLICATE_REQUEST, "action is no longer AUTHORIZED")
             self._events.append("execution.started", {}, correlation)
             try:
                 return self._run(record, bound, correlation)
@@ -159,6 +171,9 @@ class ExecutionGateway:
         drift: tuple[tuple[str, str], ...] = (),
     ) -> ExecutionReport:
         self._gateway.transition(action_id, status)
+        self._state.release(
+            action_id, "committed" if status == ActionStatus.COMMITTED else "released"
+        )
         self._events.append(
             "execution.finished",
             {"status": status.value, "error": error, "drift": [list(d) for d in drift]},

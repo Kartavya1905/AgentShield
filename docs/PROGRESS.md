@@ -21,7 +21,11 @@
 ## M5 Sentinel + decision engine + protected execution: complete (2026-11-28)
 - Done: Sentinel (prediction on committed + reserved state, new-violation detection, dependency vs invariant vs soft findings, unknown-effect and irreversible rules, dependents impact, risk score, optional planned path); decision lattice; decision digest binding action, versions, policy, contract and approval; pipeline with modes A/B/C, per-stage timings and fail-closed module errors; approval workflow that re-runs the pipeline; protected execution (stored parameters only, re-validation, execution lock, consume, commit, partial-run incidents, drift adoption); API `/approvals`, approve, deny; SDK approval calls.
 - Tests: 228 passed; ruff check + format clean. In mode C every labelled unsafe single-agent step is stopped, every safe one completes (with approval where required), and no unsafe state is reached.
-- Known gap (M6): decisions do not yet reserve resources, so jointly unsafe concurrent proposals are caught only at the execution re-check (and later ones end EXPIRED instead of DEFER).
+
+## M6 AgentSync: complete (2026-11-28)
+- Done: ALLOW decisions take reservations; conflict detection against pending work (write-write, read-write, write-read, dependency) plus invariant conflicts that hold only with or only without pending work; priority-based preemption (backup before delete); deterministic FIFO deferred queue with wake-up on release, defer TTL and deferral limit; stale-observation rejection (`observed_state_version`); `GET /resources/{key}`; SDK `get_resource`.
+- Fixed: the execution re-check now judges committed state only (a stress test caught a removal approved on the strength of a pending start that never ran); queue ordering no longer depends on random IDs.
+- Tests: 246 passed (3 consecutive full runs, threaded tests 25x); ruff check + format clean. Every scenario ends safe when same-tick steps run concurrently; backup commits before the conflicting delete.
 
 ## Blockers
 - None.
