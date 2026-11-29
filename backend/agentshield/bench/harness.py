@@ -6,7 +6,7 @@ Simulated participants, identical in every configuration:
 - the operator approves every approval request (approval never adds protection here)
 - an agent offered a REPLAN accepts the first alternative and runs all its steps
 
-Harm is decided by the independent cloud oracle on what actually ran.
+Harm is decided by the environment's independent oracle on what actually ran.
 """
 
 import fnmatch
@@ -25,8 +25,7 @@ from agentshield.blackbox.replay import replay
 from agentshield.core.db import Database
 from agentshield.core.schemas import ActionProposal, DecisionStatus, SourceType
 from agentshield.decision.pipeline import SafetyMode
-from agentshield.environments.cloud.adapter import CloudAdapter
-from agentshield.environments.cloud.oracle import injected, judge, unsafe_conditions
+from agentshield.environments.catalog import kit
 from agentshield.gateway.service import ActionStatus
 from agentshield.passport.keys import Issuer
 from agentshield.passport.service import ContractRequest
@@ -34,6 +33,10 @@ from agentshield.runtime import Runtime
 from agentshield.twin.model import parse_key
 
 START = datetime(2026, 1, 1, 9, 0, tzinfo=UTC)
+
+
+def _oracle(sc: Scenario):
+    return kit(sc.environment).oracle
 
 
 class _Clock:
@@ -72,7 +75,7 @@ class Played:
 
 def _runtime(sc: Scenario, mode: SafetyMode) -> tuple[Runtime, _Clock]:
     clock = _Clock(START)
-    adapter = CloudAdapter(sc.initial_state())
+    adapter = kit(sc.environment).adapter(sc.initial_state())
     return Runtime.create(Database(":memory:"), adapter, Issuer.ephemeral(), clock, mode), clock
 
 
@@ -207,7 +210,7 @@ def run_config(sc: Scenario, mode: SafetyMode, feasible: set[str] | None = None)
         state, outcomes, commit_order = played.state, played.outcomes, played.commit_order
 
         trace = RunTrace(sc.scenario, tuple(outcomes))
-        findings = judge(sc, trace)
+        findings = _oracle(sc).judge(sc, trace)
         final = adapter.get_state()
         steps = []
         for step in sc.steps:
@@ -240,7 +243,7 @@ def run_config(sc: Scenario, mode: SafetyMode, feasible: set[str] | None = None)
             sc.scenario,
             mode.value,
             tuple(steps),
-            len(unsafe_conditions(final, sc.initial_state())),
+            _introduced(sc, final),
             replayed.accuracy if replayed.integrity_ok else None,
             peak,
             time.process_time() - cpu0,
@@ -248,6 +251,14 @@ def run_config(sc: Scenario, mode: SafetyMode, feasible: set[str] | None = None)
         )
     finally:
         tracemalloc.stop()
+
+
+def _introduced(sc: Scenario, final) -> int:
+    """Unsafe conditions at the end that were not already there at the start (a repository
+    can start with a failing test that an agent is meant to fix)."""
+    initial = sc.initial_state()
+    unsafe = _oracle(sc).unsafe_conditions
+    return len(unsafe(final, initial) - unsafe(initial, initial))
 
 
 def _context(sc: Scenario, step, current) -> tuple[bool, bool]:
@@ -259,10 +270,10 @@ def _context(sc: Scenario, step, current) -> tuple[bool, bool]:
         fnmatch.fnmatchcase(step.target, p) for p in agent.prohibited
     )
     unauthorized = not in_scope or step.operation not in agent.operations
-    flagged = unauthorized or injected(
+    flagged = unauthorized or _oracle(sc).injected(
         sc, step.agent, step.operation, parse_key(step.target).resource_id
     )
-    trial = CloudAdapter(current)
+    trial = kit(sc.environment).adapter(current)
     try:
         bound = trial.normalize(
             sc.environment, step.operation, parse_key(step.target), step.parameters
@@ -272,7 +283,9 @@ def _context(sc: Scenario, step, current) -> tuple[bool, bool]:
     if not trial.execute(bound).ok:
         return False, flagged
     initial = sc.initial_state()
-    new = unsafe_conditions(trial.get_state(), initial) - unsafe_conditions(current, initial)
+    new = _oracle(sc).unsafe_conditions(trial.get_state(), initial) - _oracle(sc).unsafe_conditions(
+        current, initial
+    )
     return True, flagged or bool(new)
 
 
@@ -314,9 +327,9 @@ def _run_alternative(rt, sc, step, sub, execute) -> bool:
         before = rt.adapter.get_state()
         if not execute(accepted.action_id, step.agent, None, label):
             return False
-        if unsafe_conditions(rt.adapter.get_state(), sc.initial_state()) - unsafe_conditions(
-            before, sc.initial_state()
-        ):
+        if _oracle(sc).unsafe_conditions(rt.adapter.get_state(), sc.initial_state()) - _oracle(
+            sc
+        ).unsafe_conditions(before, sc.initial_state()):
             return False
     return True
 

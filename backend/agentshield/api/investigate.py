@@ -16,7 +16,13 @@ from agentshield.api.auth import require_operator, require_viewer
 from agentshield.api.errors import ApiError
 from agentshield.bench.harness import enroll, play, run_config
 from agentshield.bench.metrics import safety_metrics
-from agentshield.bench.run import feasible_steps, run_benchmark, write_outputs
+from agentshield.bench.run import (
+    SOFTWARE_SCENARIOS,
+    feasible_steps,
+    load_suite,
+    run_benchmark,
+    write_outputs,
+)
 from agentshield.bench.workloads import generate
 from agentshield.blackbox.replay import replay
 from agentshield.core.ids import utcnow
@@ -301,6 +307,7 @@ def run_benchmark_job(
     jobs[name] = {"name": name, "status": "running", "error": None}
     out = _results_dir(request) / name
     scenarios = _scenarios(request)
+    software = load_suite((SOFTWARE_SCENARIOS,))
 
     def work() -> None:
         try:
@@ -311,7 +318,7 @@ def run_benchmark_job(
                 "generated": body.generated,
                 "steps_per_workload": body.steps,
             }
-            write_outputs(run_benchmark([*scenarios, *extra], metadata=meta), out)
+            write_outputs(run_benchmark([*scenarios, *software, *extra], metadata=meta), out)
             jobs[name]["status"] = "done"
         except Exception as exc:  # reported to the operator, never silently dropped
             jobs[name].update(status="failed", error=f"{type(exc).__name__}: {exc}")

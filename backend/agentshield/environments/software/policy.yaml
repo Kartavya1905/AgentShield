@@ -1,0 +1,33 @@
+policy_set: software_default
+version: 1
+invariants:
+  - id: protected_files
+    severity: hard
+    description: Files the operator marked protected are never changed or deleted.
+    rule: {kind: unchanged, select: {type: file, attributes: {protected: true}}}
+  - id: tests_passing
+    severity: hard
+    description: No change leaves a test of a file failing.
+    rule:
+      kind: count
+      for_each: {type: file}
+      relation: {name: depends_on}
+      select: {type: test, status: failing}
+      op: "=="
+      value: 0
+  - id: imports_satisfied
+    severity: hard
+    description: Source files only import dependencies that are declared.
+    rule: {kind: dependencies_satisfied, select: {type: file}}
+  - id: no_vulnerable_dependencies
+    severity: hard
+    description: No declared dependency version has a known advisory.
+    rule: {kind: count, select: {type: dependency, attributes: {vulnerable: true}}, op: "==", value: 0}
+  - id: known_dependencies_only
+    severity: hard
+    description: Every dependency is a known package and version in the local registry.
+    rule: {kind: count, select: {type: dependency, attributes: {known: false}}, op: "==", value: 0}
+  - id: dependency_license_allowed
+    severity: hard
+    description: Every dependency has an allowed license.
+    rule: {kind: count, select: {type: dependency, attributes: {license_ok: false}}, op: "==", value: 0}
