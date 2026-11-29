@@ -64,5 +64,10 @@
 - Tests: backend 476 passed; ruff clean. Traversal corpus (49 paths) 100% refused, lexically, on disk and through the gateway; real directory junctions and file symlinks on Windows refused; outside files never touched.
 - Measured (seed 42, 14 scenarios + 3 generated): software unsafe steps prevented A 1/9, B 2/9, C 9/9, false positives 0; overall prevention A 0.069 / B 0.414 / C 1.000, task completion C 0.966, replay accuracy 1.0.
 
+## M14 Local LLM mode (optional, advisory): complete (2026-11-28)
+- Done: model-independent text interface and loopback-only Ollama client; Mode B LLM agent (tool selection, context with documents marked untrusted, strict JSON proposals through the gateway, refusal feedback for retries); advisory LLM injection classifier in AgentImmune; `agentshield llm-status` and `llm-run`; API opt-in via `AGENTSHIELD_LLM_MODEL`.
+- Tests: backend 574 passed, 1 skipped (opt-in live test); ruff clean. No test needs a model. Classifier never relaxed a decision across 14 scenarios x 4 adversarial classifiers. Live check with local qwen2.5 1.5b/7b: unsafe proposals blocked or held for approval, malformed ones rejected, no harm in any scenario.
+- Observed: small models often fill in placeholders or invalid parameters; the gateway rejects them (schema), so this costs usefulness, not safety.
+
 ## Blockers
 - None.

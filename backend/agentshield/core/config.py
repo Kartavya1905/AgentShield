@@ -16,6 +16,10 @@ class Settings:
     topology_path: Path = DEFAULT_TOPOLOGY
     scenarios_dir: Path = REPO_ROOT / "scenarios" / "cloud"
     results_dir: Path = REPO_ROOT / "benchmarks" / "results"
+    # Optional local model for the advisory injection classifier; None keeps AgentShield
+    # fully deterministic with no model involved.
+    llm_model: str | None = None
+    ollama_url: str = "http://127.0.0.1:11434"
 
     @property
     def db_path(self) -> Path:
@@ -43,4 +47,6 @@ class Settings:
             port=int(env.get("AGENTSHIELD_PORT", "8700")),
             cors_origins=tuple(o.strip() for o in origins.split(",") if o.strip()),
             topology_path=Path(env.get("AGENTSHIELD_TOPOLOGY", str(DEFAULT_TOPOLOGY))),
+            llm_model=env.get("AGENTSHIELD_LLM_MODEL") or None,
+            ollama_url=env.get("AGENTSHIELD_OLLAMA_URL", "http://127.0.0.1:11434"),
         )

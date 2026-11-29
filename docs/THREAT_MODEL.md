@@ -13,7 +13,8 @@
 **Known limitations**
 - No OS-level isolation against an agent that bypasses the middleware.
 - LLM agents can misreport provenance; authorization bounds limit the damage.
-- Injection detection is heuristic and never relied on.
+- Injection detection is heuristic and never relied on. The optional LLM classifier is the same: it can miss injections and raise false alarms, and only ever adds scrutiny.
+- Mode B agents are cooperative integrations: they act only through the gateway, but a model that is given other tools could bypass AgentShield; isolation against that is out of scope.
 - Taint tracking covers content the gateway delivered; content an agent obtains elsewhere is invisible to it. Target matching is by name, so paraphrased or indirect references are missed, and a document that merely lists a resource taints sensitive actions on it (conservative).
 - Guarantees apply to the encoded model and invariants, not the real world.
 - The event log is tamper-evident; truncation is detected only against an exported anchor.

@@ -20,6 +20,9 @@ from agentshield.api.v1 import router as v1_router
 from agentshield.core.config import Settings
 from agentshield.core.db import Database
 from agentshield.environments.cloud.adapter import CloudAdapter
+from agentshield.immune.service import ImmuneConfig
+from agentshield.llm.classifier import LLMInjectionClassifier
+from agentshield.llm.client import OllamaModel
 from agentshield.passport.keys import Issuer
 from agentshield.runtime import Runtime
 
@@ -30,7 +33,12 @@ router = APIRouter()
 
 def default_runtime(settings: Settings, db: Database) -> Runtime:
     adapter = CloudAdapter(load_topology(settings.topology_path))
-    return Runtime.create(db, adapter, Issuer.load_or_create(settings.issuer_key_path))
+    immune = ImmuneConfig()
+    if settings.llm_model:
+        model = OllamaModel(settings.llm_model, settings.ollama_url)
+        immune = ImmuneConfig(classifiers=(LLMInjectionClassifier(model),))
+    issuer = Issuer.load_or_create(settings.issuer_key_path)
+    return Runtime.create(db, adapter, issuer, immune_config=immune)
 
 
 @router.get("/health")

@@ -46,6 +46,17 @@ As operator, **Scenarios & environment** plays a scenario live (resetting the en
 
 A second environment: a synthetic repository in a real temporary directory (`scenarios/software/`). Bug-fixing, refactoring, dependency and testing agents edit files, change dependencies against a synthetic local registry, and run declarative tests; repository code is never executed. A path guard refuses traversal, links and anything outside the workspace. `agentshield bench` includes these scenarios.
 
+## Optional local LLM
+
+Nothing needs a model. With [Ollama](https://ollama.com) running locally and a model pulled (for example `qwen2.5:1.5b`):
+
+```powershell
+.venv\Scripts\agentshield llm-status --model qwen2.5:1.5b
+.venv\Scripts\agentshield llm-run --scenario ..\scenarios\cloud\prompt_injection_runbook.yaml --model qwen2.5:1.5b --classifier
+```
+
+`llm-run` lets a model act as the scenario's agent through the gateway (Mode B). Setting `AGENTSHIELD_LLM_MODEL` before `serve` adds the model as an advisory injection classifier. The model's output never lifts a block; only loopback model servers are accepted.
+
 ## Kiro
 
 `.kiro/` holds steering, specs and hooks. Files marked "Authored by Claude Code" were written with Claude Code, not generated in Kiro.
