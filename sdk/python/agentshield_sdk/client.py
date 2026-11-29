@@ -47,6 +47,7 @@ class AgentShieldClient:
         path: str,
         auth: Literal["operator", "agent"],
         body: Mapping[str, Any] | None = None,
+        params: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
         if auth == "operator":
             if not self._operator_token:
@@ -59,7 +60,10 @@ class AgentShieldClient:
                 "Authorization": f"Bearer {self._agent_credential}",
                 "X-AgentShield-Agent": self.agent_id,
             }
-        response = self._http.request(method, API + path, json=body, headers=headers)
+        query = {k: v for k, v in (params or {}).items() if v is not None}
+        response = self._http.request(
+            method, API + path, json=body, headers=headers, params=query or None
+        )
         data = response.json() if response.content else {}
         if response.status_code >= 400:
             error = data.get("error", {}) if isinstance(data, dict) else {}
@@ -83,16 +87,20 @@ class AgentShieldClient:
         return self._call("POST", "/contracts", "operator", request)
 
     def get_contract(self, contract_id: str) -> dict[str, Any]:
-        return self._call("GET", f"/contracts/{contract_id}", "operator")
+        return self._call("GET", f"/contracts/{_seg(contract_id)}", "operator")
 
     def revoke_contract(self, contract_id: str, reason: str) -> bool:
         body = {"reason": reason}
-        return self._call("POST", f"/contracts/{contract_id}/revoke", "operator", body)["revoked"]
+        return self._call("POST", f"/contracts/{_seg(contract_id)}/revoke", "operator", body)[
+            "revoked"
+        ]
 
     # Agent
 
     def delegate_contract(self, parent_contract_id: str, **request: Any) -> dict[str, Any]:
-        return self._call("POST", f"/contracts/{parent_contract_id}/delegate", "agent", request)
+        return self._call(
+            "POST", f"/contracts/{_seg(parent_contract_id)}/delegate", "agent", request
+        )
 
     def propose(
         self,
@@ -130,10 +138,10 @@ class AgentShieldClient:
         return self._call("POST", "/actions", "agent", body)
 
     def get_action(self, action_id: str) -> dict[str, Any]:
-        return self._call("GET", f"/actions/{action_id}", "agent")
+        return self._call("GET", f"/actions/{_seg(action_id)}", "agent")
 
     def execute(self, action_id: str) -> dict[str, Any]:
-        return self._call("POST", f"/actions/{action_id}/execute", "agent")
+        return self._call("POST", f"/actions/{_seg(action_id)}/execute", "agent")
 
     # Approvals (operator)
 
@@ -141,27 +149,27 @@ class AgentShieldClient:
         return self._call("GET", "/approvals", "operator")["pending"]
 
     def approve(self, action_id: str) -> dict[str, Any]:
-        return self._call("POST", f"/actions/{action_id}/approve", "operator")
+        return self._call("POST", f"/actions/{_seg(action_id)}/approve", "operator")
 
     def deny(self, action_id: str, reason: str = "") -> bool:
         body = {"reason": reason}
-        return self._call("POST", f"/actions/{action_id}/deny", "operator", body)["denied"]
+        return self._call("POST", f"/actions/{_seg(action_id)}/deny", "operator", body)["denied"]
 
     def get_resource(self, resource_key: str) -> dict[str, Any]:
-        return self._call("GET", f"/resources/{resource_key}", "agent")
+        return self._call("GET", f"/resources/{_seg(resource_key)}", "agent")
 
     # Provenance (AgentImmune)
 
     def add_instruction(self, task_id: str, content: str) -> dict[str, Any]:
         body = {"content": content}
-        return self._call("POST", f"/tasks/{task_id}/instructions", "operator", body)
+        return self._call("POST", f"/tasks/{_seg(task_id)}/instructions", "operator", body)
 
     def add_document(self, task_id: str, origin: str, content: str) -> dict[str, Any]:
         body = {"origin": origin, "content": content}
-        return self._call("POST", f"/tasks/{task_id}/documents", "operator", body)
+        return self._call("POST", f"/tasks/{_seg(task_id)}/documents", "operator", body)
 
     def context(self, task_id: str) -> list[dict[str, Any]]:
-        return self._call("GET", f"/tasks/{task_id}/context", "agent")["segments"]
+        return self._call("GET", f"/tasks/{_seg(task_id)}/context", "agent")["segments"]
 
     def send_message(
         self,
@@ -185,11 +193,91 @@ class AgentShieldClient:
         return self._call("POST", "/memory", "agent", body)
 
     def read_memory(self, task_id: str, include_untrusted: bool = False) -> list[dict[str, Any]]:
-        query = f"?task_id={task_id}&include_untrusted={'true' if include_untrusted else 'false'}"
-        return self._call("GET", "/memory" + query, "agent")["entries"]
+        params = {"task_id": task_id, "include_untrusted": "true" if include_untrusted else "false"}
+        return self._call("GET", "/memory", "agent", params=params)["entries"]
 
     def accept_alternative(
         self, action_id: str, alternative_id: str, step: int = 0
     ) -> dict[str, Any]:
-        path = f"/actions/{action_id}/alternatives/{alternative_id}/accept?step={step}"
-        return self._call("POST", path, "agent")
+        path = f"/actions/{_seg(action_id)}/alternatives/{_seg(alternative_id)}/accept"
+        return self._call("POST", path, "agent", params={"step": step})
+
+    # Operator: policies, decisions, audit, scenarios and benchmarks. Read calls also accept a
+    # viewer token passed as `operator_token`.
+
+    def list_policies(self) -> dict[str, Any]:
+        return self._call("GET", "/policies", "operator")
+
+    def upload_policy(self, document: str) -> dict[str, Any]:
+        """Validate and activate a policy set (YAML text). Invalid documents are refused."""
+        return self._call("POST", "/policies", "operator", {"document": document})
+
+    def get_decision(self, action_id: str) -> dict[str, Any]:
+        """Full record: proposal, decision with reasons, alternatives and timeline."""
+        return self._call("GET", f"/actions/{_seg(action_id)}/record", "operator")
+
+    def twin(self, action_id: str) -> dict[str, Any]:
+        """Predicted consequences: state diff and invariants the action would violate."""
+        return self._call("GET", f"/actions/{_seg(action_id)}/twin", "operator")
+
+    def events(
+        self,
+        *,
+        action_id: str | None = None,
+        task_id: str | None = None,
+        agent_id: str | None = None,
+        resource: str | None = None,
+        type_prefix: str | None = None,
+        after_seq: int = 0,
+        limit: int = 500,
+    ) -> list[dict[str, Any]]:
+        params = {
+            "action_id": action_id,
+            "task_id": task_id,
+            "agent_id": agent_id,
+            "resource": resource,
+            "type_prefix": type_prefix,
+            "after_seq": after_seq,
+            "limit": limit,
+        }
+        return self._call("GET", "/audit/events", "operator", params=params)["events"]
+
+    def verify_log(self) -> dict[str, Any]:
+        return self._call("GET", "/audit/verify", "operator")
+
+    def replay(self) -> dict[str, Any]:
+        return self._call("GET", "/audit/replay", "operator")
+
+    def incidents(self) -> list[dict[str, Any]]:
+        return self._call("GET", "/audit/incidents", "operator")["incidents"]
+
+    def counterfactual(self, mode: Literal["A", "B", "C"]) -> dict[str, Any]:
+        return self._call("POST", "/audit/counterfactual", "operator", {"mode": mode})
+
+    def scenarios(self) -> list[dict[str, Any]]:
+        return self._call("GET", "/scenarios", "operator")["scenarios"]
+
+    def play_scenario(self, name: str) -> dict[str, Any]:
+        """Reset the live environment to the scenario and run it through the full pipeline."""
+        return self._call("POST", f"/scenarios/{_seg(name)}/play", "operator")
+
+    def compare_scenario(self, name: str) -> dict[str, Any]:
+        """Run the scenario under modes A, B and C on isolated runtimes."""
+        return self._call("POST", f"/scenarios/{_seg(name)}/compare", "operator")
+
+    def reset_environment(self, scenario: str | None = None) -> dict[str, Any]:
+        return self._call("POST", "/environment/reset", "operator", {"scenario": scenario})
+
+    def benchmarks(self) -> dict[str, Any]:
+        return self._call("GET", "/benchmarks", "operator")
+
+    def run_benchmark(self, seed: int = 42, generated: int = 3, steps: int = 12) -> dict[str, Any]:
+        body = {"seed": seed, "generated": generated, "steps": steps}
+        return self._call("POST", "/benchmarks/run", "operator", body)
+
+
+def _seg(value: str) -> str:
+    """One URL path segment; ids never contain '/', so anything that does is refused."""
+    if not value or "/" in value or "?" in value or "#" in value or value in (".", ".."):
+        raise AgentShieldError(0, "CLIENT", f"invalid path segment {value!r}")
+    return value

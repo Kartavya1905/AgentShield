@@ -2,7 +2,7 @@
 
 State-aware runtime safety middleware for autonomous AI agents. Agents propose actions; AgentShield checks authorization, instruction provenance, predicted and cumulative effects, and multi-agent conflicts before anything executes, and keeps a tamper-evident record. Runs fully local at $0.
 
-Status: early development (see docs/PROGRESS.md). Guarantees are limited to the encoded model; see docs/THREAT_MODEL.md.
+Status: all 15 milestones complete (see docs/PROGRESS.md and docs/DEFINITION_OF_DONE.md). Guarantees are limited to the encoded model; see docs/THREAT_MODEL.md.
 
 ## Setup (Windows PowerShell, Python 3.12)
 
@@ -41,6 +41,27 @@ npm run dev
 Open http://127.0.0.1:3700 and sign in with `backend\data\operator.token` (or `viewer.token` for read-only). To fill it with a short multi-agent story: `backend\.venv\Scripts\python scripts\seed_demo.py`.
 
 As operator, **Scenarios & environment** plays a scenario live (resetting the environment first) or compares it under modes A/B/C; **Digital twin & graph**, **Conflicts**, **Incidents**, **Event replay** and **Benchmarks** explain what happened. End-to-end tests start their own servers: `$env:PW_CHANNEL="msedge"; npm run e2e` (or `npx playwright install chromium` once and omit the variable).
+
+## Python SDK
+
+`sdk/python` (installed by the setup above) wraps the versioned `/api/v1` interface: agents, tasks, contracts and delegation, policies, proposals, decisions and twin predictions, controlled execution, approvals, provenance and memory, events, audit and replay, scenarios and benchmarks.
+
+```python
+from agentshield_sdk import AgentShieldClient
+
+ops = AgentShieldClient(operator_token=open("backend/data/operator.token").read())
+cred = ops.register_agent("cost", "cost_optimization")["credential"]
+ops.register_task("trim cost", task_id="task-1")
+contract = ops.issue_contract(agent_id="cost", task_id="task-1", objective="trim cost",
+    permitted_tools=["cloud"], permitted_operations=["stop_server"], allowed_resources=["server:web-*"])
+agent = ops.as_agent("cost", cred)
+sub = agent.propose(task_id="task-1", contract_id=contract["contract_id"], tool="cloud",
+    operation="stop_server", target="server:web-1")
+if sub["decision"]["status"] == "ALLOW":
+    agent.execute(sub["action_id"])
+```
+
+New environments plug in in-process through `EnvironmentAdapter` (`agentshield/twin/adapter.py`) and `environments/catalog.register`; adapters are never loaded over the API.
 
 ## Software workspace
 

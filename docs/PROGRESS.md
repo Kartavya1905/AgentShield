@@ -69,5 +69,10 @@
 - Tests: backend 574 passed, 1 skipped (opt-in live test); ruff clean. No test needs a model. Classifier never relaxed a decision across 14 scenarios x 4 adversarial classifiers. Live check with local qwen2.5 1.5b/7b: unsafe proposals blocked or held for approval, malformed ones rejected, no harm in any scenario.
 - Observed: small models often fill in placeholders or invalid parameters; the gateway rejects them (schema), so this costs usefulness, not safety.
 
+## M15 SDK finish, adversarial gap-fill, full E2E, fresh-clone check: complete (2026-11-29)
+- Done: SDK covers policies, decisions, twin, events, audit, replay, counterfactual, scenarios and benchmarks, with path-segment checks; in-process environment registration; adversarial gap-fill (cumulative budget exhaustion across pending actions, invalid environment states, unsupported and malformed software actions); security test map; workflow E2E (agent via API, live approval queue, human approval, execution, decision timeline, replay, dashboard benchmark); Definition of Done evidence.
+- Observed while testing: terminating a server is allowed without approval (only critical-risk irreversible actions need a human); a fourth jointly over-budget start is deferred, then blocked once the others land.
+- Tests: backend 603 passed, 1 skipped (opt-in live LLM); ruff clean; frontend 9 Vitest, typecheck, build; Playwright 3 passed. Fresh clone following README: 602 passed (before the last reference check was added), the same frontend and Playwright results, `serve` healthy, benchmark safety metrics identical to the working copy.
+
 ## Blockers
 - None.
