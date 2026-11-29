@@ -3,6 +3,9 @@ import { api, followEvents, setToken, type StreamStatus } from "./api";
 import { Agents, Tasks } from "./pages/Agents";
 import Contracts from "./pages/Contracts";
 import Decisions from "./pages/Decisions";
+import Environment from "./pages/Environment";
+import { Benchmarks, Scenarios } from "./pages/Evaluate";
+import { Conflicts, Incidents, Replay } from "./pages/Investigate";
 import Live from "./pages/Live";
 import Overview from "./pages/Overview";
 import Policies from "./pages/Policies";
@@ -13,6 +16,12 @@ const SECTIONS = [
   ["overview", "Overview"],
   ["live", "Live execution"],
   ["decisions", "Decisions"],
+  ["environment", "Digital twin & graph"],
+  ["conflicts", "Conflicts"],
+  ["incidents", "Incidents"],
+  ["replay", "Event replay"],
+  ["benchmarks", "Benchmarks"],
+  ["scenarios", "Scenarios & environment"],
   ["agents", "Agents"],
   ["tasks", "Tasks"],
   ["contracts", "Contracts"],
@@ -112,6 +121,12 @@ export default function App() {
     overview: <Overview version={version} open={open} />,
     live: <Live version={version} role={role} events={events} status={status} open={open} />,
     decisions: <Decisions version={version} selected={selected} select={setSelected} />,
+    environment: <Environment version={version} selected={selected} select={setSelected} />,
+    conflicts: <Conflicts version={version} open={open} />,
+    incidents: <Incidents version={version} open={open} />,
+    replay: <Replay version={version} />,
+    benchmarks: <Benchmarks version={version} role={role} />,
+    scenarios: <Scenarios version={version} role={role} open={open} />,
     agents: <Agents version={version} role={role} />,
     tasks: <Tasks version={version} role={role} />,
     contracts: <Contracts version={version} role={role} />,

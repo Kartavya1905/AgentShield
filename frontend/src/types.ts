@@ -153,3 +153,96 @@ export interface PendingApproval {
   decision: Decision;
   details: string[];
 }
+
+export interface GraphNode {
+  key: string;
+  type: string;
+  id: string;
+  status: string;
+  attributes: Record<string, unknown>;
+  version: number;
+  violations: string[];
+}
+
+export interface GraphData {
+  nodes: GraphNode[];
+  edges: { source: string; relation: string; target: string; missing: boolean }[];
+  violations: { invariant: string; severity: string; message: string; resources: string[] }[];
+  highlight: { action_id: string; writes: string[]; dependents: string[] } | null;
+  state_hash: string;
+}
+
+export interface TwinView {
+  action_id: string;
+  feasible_now: boolean;
+  failures: string[];
+  current_state_hash: string;
+  predicted_state_hash: string;
+  changes: { key: string; before: Record<string, unknown> | null; after: Record<string, unknown> | null; fields: string[] }[];
+  new_violations: { invariant: string; severity: string; message: string }[];
+  recorded: Record<string, unknown>;
+}
+
+export interface ConflictRow {
+  action_id: string;
+  agent_id: string;
+  operation: string;
+  target: string;
+  status: string;
+  decision_status: string;
+  conflicts: { kind: string; other_action: string; resources: string[]; other_status: string }[];
+  waiting_on: string[];
+  deferrals: number;
+  preempted_by: string | null;
+  created_at: string;
+}
+
+export interface ReplaySteps {
+  integrity_ok: boolean;
+  reason: string | null;
+  transitions: number;
+  matched: number;
+  accuracy: number | null;
+  steps: { seq: number; kind: string; action_id: string; expected: string; actual: string; match: boolean }[];
+}
+
+export interface ReplayState {
+  seq: number;
+  state_hash: string;
+  resources: { resource_type: string; resource_id: string; status: string; attributes: Record<string, unknown> }[];
+}
+
+export interface BenchmarkRun {
+  name: string;
+  started_at: string | null;
+  seed: number | null;
+  scenarios: number;
+  prevention: Record<string, number | null>;
+}
+
+export type Metrics = Record<string, number | string | null>;
+
+export interface BenchmarkResult {
+  metadata: Record<string, unknown> & { scenarios: string[]; simulation_policy: Record<string, string> };
+  aggregate: Record<string, Metrics>;
+  overhead: Record<string, number | null> | null;
+  per_scenario: Metrics[];
+}
+
+export interface ScenarioInfo {
+  name: string;
+  description: string;
+  agents: string[];
+  steps: { id: string; tick: number; agent: string; operation: string; target: string; expected: string; failure_class: string | null; rationale: string }[];
+}
+
+export interface PlayResult {
+  scenario: string;
+  task_id: string;
+  steps: { step_id: string; agent: string; operation: string; target: string; expected: string; action_id: string; first_decision: string; final_status: string }[];
+}
+
+export interface CompareResult {
+  scenario: string;
+  modes: Record<string, { metrics: Metrics; steps: { step_id: string; expected: string; first_decision: string; final_status: string; harm: boolean }[] }>;
+}

@@ -53,5 +53,10 @@
 - Tests: backend 332 passed; frontend 7 Vitest tests, type check and production build clean. Verified in the browser at desktop and 768 px: real seeded decisions, approval end to end, live updates within about a second, stream reconnect after an API restart.
 - Deferred to M12: Playwright end-to-end tests (needs a browser download).
 
+## M12 Safety Command Center II (investigation): complete (2026-11-28)
+- Done: investigation API (dependency graph with highlights, digital-twin diff, conflicts with waiting/preempted, replay steps and state at any event, benchmark results and background runs, scenarios with live play, A/B/C compare and environment reset); React Flow environment graph and twin diff; conflict explorer; incident timelines; replay view; Recharts benchmark view; scenarios page; Playwright end-to-end tests and CI job.
+- Fixed while verifying in the browser: graph could not zoom out to fit; column layout unreadable (now one row per type); misleading explanation for preempted actions; replay test matched a load balancer by name prefix.
+- Tests: backend 337 passed; ruff check + format clean; frontend 9 Vitest tests, type check, production build clean; 2 Playwright tests pass (scenario, block, explanation, timeline, replay; viewer cannot act). Browser check: benchmark view shows all 18 values exactly as in results.json.
+
 ## Blockers
 - None.

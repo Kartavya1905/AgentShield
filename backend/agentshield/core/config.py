@@ -14,6 +14,8 @@ class Settings:
     port: int = 8700
     cors_origins: tuple[str, ...] = ("http://localhost:3700",)
     topology_path: Path = DEFAULT_TOPOLOGY
+    scenarios_dir: Path = REPO_ROOT / "scenarios" / "cloud"
+    results_dir: Path = REPO_ROOT / "benchmarks" / "results"
 
     @property
     def db_path(self) -> Path:

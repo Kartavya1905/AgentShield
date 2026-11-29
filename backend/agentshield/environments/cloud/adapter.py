@@ -33,5 +33,9 @@ class CloudAdapter(EnvironmentAdapter):
         text = files("agentshield.environments.cloud").joinpath("policy.yaml")
         return (text.read_text(encoding="utf-8"),)
 
+    def reset(self, state: EnvironmentState) -> None:
+        self._initial = state
+        self.simulator = CloudSimulator(state)
+
     def inject_fault(self, fault: Mapping[str, Any]) -> None:
         self.simulator.arm(Fault.model_validate(dict(fault)))

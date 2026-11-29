@@ -9,7 +9,7 @@ Runtime safety middleware for AI agents (Kiroween 2026, Frankenstein). Plan: doc
 - Serve: `.venv\Scripts\agentshield serve` (127.0.0.1:8700). Frontend port: 3700.
 - Setup also needs the SDK: `.venv\Scripts\python -m pip install -e ..\sdk\python`
 - Benchmark: `.venv\Scripts\agentshield bench --seed 42` (writes benchmarks/results/latest)
-- Frontend (from `frontend/`, Node from `C:\Program Files\nodejs`): `npm install`, `npm run dev` (port 3700), `npm test`, `npm run typecheck`
+- Frontend (from `frontend/`, Node from `C:\Program Files\nodejs`): `npm install`, `npm run dev` (port 3700), `npm test`, `npm run typecheck`, `$env:PW_CHANNEL="msedge"; npm run e2e` (starts its own servers on 8701/3701)
 - Demo data: start the API, then `backend\.venv\Scripts\python scripts\seed_demo.py` from the repo root
 
 ## Rules

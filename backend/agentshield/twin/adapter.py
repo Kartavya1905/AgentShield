@@ -68,6 +68,10 @@ class EnvironmentAdapter(ABC):
         """Policy YAML documents that ship with the environment."""
         return ()
 
+    def reset(self, state: EnvironmentState) -> None:
+        """Replace the environment with `state`. Only simulated environments support this."""
+        raise NotImplementedError(f"{self.name} cannot be reset")
+
     def inject_fault(self, fault: Mapping[str, Any]) -> None:
         """Arm a fault for the next execute(). Only simulated environments support this."""
         raise NotImplementedError(f"{self.name} does not support fault injection")
