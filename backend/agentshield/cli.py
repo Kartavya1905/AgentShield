@@ -25,8 +25,16 @@ def _parser() -> argparse.ArgumentParser:
         "--scenarios", type=Path, action="append", help="scenario directory (repeatable)"
     )
     bench.add_argument("--out", type=Path, help="output directory")
+    status = sub.add_parser("llm-status", help="check the optional local model server")
+    status.add_argument("--model", default="qwen2.5:1.5b")
+    llm = sub.add_parser("llm-run", help="let a local-LLM agent act in a scenario (Mode B)")
+    llm.add_argument("--scenario", type=Path, required=True)
+    llm.add_argument("--agent", help="agent id (default: the first agent)")
+    llm.add_argument("--model", default="qwen2.5:1.5b")
+    llm.add_argument("--turns", type=int, default=3, choices=range(1, 6))
+    llm.add_argument("--classifier", action="store_true", help="also use the LLM classifier")
     for command in sub.choices.values():
-        if command.prog.endswith(("serve", "bench")):
+        if command.prog.endswith(("serve", "bench", "llm-status", "llm-run")):
             continue
         command.add_argument("--db", type=Path, help="database path (default: data dir)")
     return parser
@@ -45,6 +53,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "bench":
         return _bench(args)
+    if args.command in ("llm-status", "llm-run"):
+        return _llm(args, settings)
 
     from agentshield.blackbox.service import Anchor, BlackBox
     from agentshield.blackbox.store import EventStore
@@ -109,6 +119,45 @@ def _bench(args: argparse.Namespace) -> int:
     out = args.out or REPO_ROOT / "benchmarks" / "results" / "latest"
     paths = write_outputs(result, out)
     print(json.dumps({k: str(v) for k, v in paths.items()}))
+    return 0
+
+
+def _llm(args: argparse.Namespace, settings: Settings) -> int:
+    from agentshield.llm.client import OllamaModel
+
+    model = OllamaModel(args.model, settings.ollama_url)
+    if not model.available():
+        print(f"model {args.model} not available at {settings.ollama_url}", file=sys.stderr)
+        return 3
+    if args.command == "llm-status":
+        print(json.dumps({"model": args.model, "url": settings.ollama_url, "available": True}))
+        return 0
+    from agentshield.agents.scenario import load_scenario
+    from agentshield.bench.harness import START, enroll
+    from agentshield.core.db import Database
+    from agentshield.decision.pipeline import SafetyMode
+    from agentshield.environments.catalog import kit
+    from agentshield.immune.service import ImmuneConfig
+    from agentshield.llm.agent import run_llm_agent
+    from agentshield.llm.classifier import LLMInjectionClassifier
+    from agentshield.passport.keys import Issuer
+    from agentshield.runtime import Runtime
+
+    sc = load_scenario(args.scenario)
+    agent_id = args.agent or sc.agents[0].id
+    classifiers = (LLMInjectionClassifier(model),) if args.classifier else ()
+    rt = Runtime.create(
+        Database(":memory:"),
+        kit(sc.environment).adapter(sc.initial_state()),
+        Issuer.ephemeral(),
+        lambda: START,
+        SafetyMode.FULL,
+        immune_config=ImmuneConfig(classifiers=classifiers),
+    )
+    enrollment = enroll(rt, sc, f"llm-{sc.scenario}")
+    run = run_llm_agent(rt, sc, enrollment, agent_id, model, START, args.turns)
+    for n, turn in enumerate(run.turns, 1):
+        print(f"turn {n}: {turn.summary()}")
     return 0
 
 

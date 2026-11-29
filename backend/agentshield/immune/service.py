@@ -15,6 +15,7 @@ adds scrutiny; every rule above holds with it switched off.
 """
 
 import json
+import logging
 import re
 import sqlite3
 from collections.abc import Callable, Iterable, Mapping
@@ -52,6 +53,10 @@ class ImmuneError(ValueError):
     pass
 
 
+_log = logging.getLogger(__name__)
+_CLASSIFIER_FLAG = re.compile(r"llm_[a-z_]{1,40}")
+
+
 @dataclass(frozen=True)
 class ImmuneConfig:
     detector_enabled: bool = True
@@ -59,6 +64,9 @@ class ImmuneConfig:
     sensitive_risk: RiskClass = RiskClass.HIGH
     # How a sensitive action driven by untrusted content is handled: block or ask a human.
     block_untrusted_sensitive: bool = True
+    # Extra advisory classifiers (for example a local LLM). Like the detector they can only add
+    # flags, which only add scrutiny; failures and unexpected output are ignored.
+    classifiers: tuple[Callable[[str], Iterable[str]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -146,7 +154,7 @@ class AgentImmune:
     ) -> Segment:
         if len(content) > MAX_SEGMENT_CHARS:
             raise ImmuneError("content too large")
-        flags = tuple(detect(content)) if self.config.detector_enabled else ()
+        flags = self._flags(content) if self.config.detector_enabled else ()
         segment = Segment(
             new_id("seg"),
             source,
@@ -314,6 +322,17 @@ class AgentImmune:
                 )
             )
         return out
+
+    def _flags(self, content: str) -> tuple[str, ...]:
+        flags = list(detect(content))
+        for classifier in self.config.classifiers:
+            try:
+                extra = list(classifier(content))
+            except Exception as exc:  # advisory: a broken or unreachable classifier adds nothing
+                _log.warning("advisory classifier failed: %s", type(exc).__name__)
+                continue
+            flags += [f for f in extra if isinstance(f, str) and _CLASSIFIER_FLAG.fullmatch(f)]
+        return tuple(dict.fromkeys(flags))
 
     @staticmethod
     def _names_target(action: NormalizedAction, text: str) -> bool:
