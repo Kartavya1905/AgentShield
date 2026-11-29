@@ -711,3 +711,15 @@ class Gateway:
             Correlation(action_id=action_id, agent_id=agent_id, task_id=original.task_id),
         )
         return self.submit(proposal, agent_id)
+
+    def expire_open(self, reason: str) -> int:
+        """Expire everything not yet executed or finally decided (used when the environment is
+        reset, so nothing decided against the old environment can still run)."""
+        with self._db.transaction() as conn:
+            cur = conn.execute(
+                "UPDATE actions SET status = 'EXPIRED', updated_at = ? WHERE status IN "
+                "('AUTHORIZED', 'DEFERRED', 'AWAITING_APPROVAL')",
+                (self._clock().isoformat(),),
+            )
+        self._events.append("environment.reset", {"reason": reason[:200], "expired": cur.rowcount})
+        return cur.rowcount

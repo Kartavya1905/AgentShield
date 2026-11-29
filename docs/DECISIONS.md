@@ -64,4 +64,7 @@
 - D63 The live stream is SSE read with fetch (EventSource cannot send an Authorization header), resuming from the last event id; pages refetch on coalesced stream events.
 - D64 Approval requests past their window are expired when the queue is listed, with an audit event.
 - D65 The frontend has no router or chart dependency in M11: hash navigation and plain bars keep the bundle small; Recharts and React Flow arrive with M12's views.
+- D66 Playing a scenario live replaces the live environment: open decisions are expired (with an `environment.reset` event), reservations released and the simulator rebuilt, so a demo never mixes old reservations with a new topology. The chain keeps everything.
+- D67 The dependency graph uses a fixed layout (one row per resource type) instead of a force layout, so the same state always draws the same picture; missing targets appear as ghost nodes.
+- D68 Benchmark runs started from the dashboard run one at a time in a background thread (409 while busy) and only read results through a name-validated path under the results directory. End-to-end tests start their own API and web server on ports 8701/3701 with a separate data directory; locally they can reuse an installed browser (`PW_CHANNEL=msedge`), CI installs Chromium.
 - D16 `.kiro/` files written by Claude Code are labelled; real Kiro use is recorded only when the user performs it.

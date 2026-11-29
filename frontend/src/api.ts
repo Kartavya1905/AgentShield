@@ -1,5 +1,15 @@
 import type {
   ActionRecord,
+  BenchmarkResult,
+  BenchmarkRun,
+  CompareResult,
+  ConflictRow,
+  GraphData,
+  PlayResult,
+  ReplayState,
+  ReplaySteps,
+  ScenarioInfo,
+  TwinView,
   ActionRow,
   AgentRow,
   AuditEvent,
@@ -71,6 +81,25 @@ export const api = {
     request<{ pending: PendingApproval[] }>("GET", "/approvals").then((r) => r.pending),
   approve: (id: string) => request("POST", `/actions/${id}/approve`),
   deny: (id: string, reason: string) => request("POST", `/actions/${id}/deny`, { reason }),
+  graph: (actionId?: string) => request<GraphData>("GET", "/graph" + query({ action_id: actionId })),
+  twin: (id: string) => request<TwinView>("GET", `/actions/${id}/twin`),
+  conflicts: () => request<{ conflicts: ConflictRow[] }>("GET", "/conflicts").then((r) => r.conflicts),
+  incidents: () => request<{ incidents: AuditEvent[] }>("GET", "/audit/incidents").then((r) => r.incidents),
+  incident: (seq: number) =>
+    request<{ timeline: AuditEvent[] }>("GET", `/audit/incidents/${seq}`).then((r) => r.timeline),
+  verify: () => request<{ ok: boolean; checked: number; reason: string | null }>("GET", "/audit/verify"),
+  replaySteps: () => request<ReplaySteps>("GET", "/audit/replay/steps"),
+  replayState: (seq: number) => request<ReplayState>("GET", `/audit/replay/state?seq=${seq}`),
+  benchmarks: () =>
+    request<{ runs: BenchmarkRun[]; jobs: { name: string; status: string; error: string | null }[] }>("GET", "/benchmarks"),
+  benchmark: (name: string) => request<BenchmarkResult>("GET", `/benchmarks/${encodeURIComponent(name)}`),
+  runBenchmark: (body: { seed: number; generated: number; steps: number }) =>
+    request<{ name: string }>("POST", "/benchmarks/run", body),
+  scenarios: () => request<{ scenarios: ScenarioInfo[] }>("GET", "/scenarios").then((r) => r.scenarios),
+  play: (name: string) => request<PlayResult>("POST", `/scenarios/${name}/play`),
+  compare: (name: string) => request<CompareResult>("POST", `/scenarios/${name}/compare`),
+  reset: (scenario?: string) =>
+    request<{ expired: number; state_hash: string }>("POST", "/environment/reset", { scenario: scenario ?? null }),
   events: (params: { action_id?: string; type_prefix?: string; after_seq?: number; limit?: number }) =>
     request<{ events: AuditEvent[] }>("GET", "/audit/events" + query(params)).then((r) => r.events),
 };

@@ -13,6 +13,7 @@ import fnmatch
 import itertools
 import time
 import tracemalloc
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
@@ -55,14 +56,36 @@ class ConfigRun:
     wall_seconds: float
 
 
-def _setup(sc: Scenario, mode: SafetyMode):
+@dataclass
+class Enrollment:
+    task: str
+    contracts: dict[str, str]
+    refs: dict
+
+
+@dataclass
+class Played:
+    state: dict[str, dict]
+    outcomes: list[StepOutcome]
+    commit_order: list[str]
+
+
+def _runtime(sc: Scenario, mode: SafetyMode) -> tuple[Runtime, _Clock]:
     clock = _Clock(START)
     adapter = CloudAdapter(sc.initial_state())
-    rt = Runtime.create(Database(":memory:"), adapter, Issuer.ephemeral(), clock, mode)
-    task = rt.gateway.register_task(sc.description, task_id=f"task-{sc.scenario}")
+    return Runtime.create(Database(":memory:"), adapter, Issuer.ephemeral(), clock, mode), clock
+
+
+def enroll(rt: Runtime, sc: Scenario, task_id: str) -> Enrollment:
+    """Register the scenario's task, agents (reusing ones that already exist), contracts,
+    documents and memory in a runtime."""
+    task = rt.gateway.register_task(sc.description, task_id=task_id)
+    with rt.db.read() as conn:
+        existing = {row[0] for row in conn.execute("SELECT agent_id FROM agents")}
     contracts = {}
     for agent in sc.agents:
-        rt.gateway.register_agent(agent.id, agent.role)
+        if agent.id not in existing:
+            rt.gateway.register_agent(agent.id, agent.role)
         contract = rt.passport.issue(
             ContractRequest(
                 agent_id=agent.id,
@@ -91,77 +114,97 @@ def _setup(sc: Scenario, mode: SafetyMode):
         refs[("memory", mem.key)] = entry.segment
     for agent in sc.agents:
         rt.immune.read_memory(agent.id, task, include_untrusted=True)
-    return rt, clock, adapter, task, contracts, refs
+    return Enrollment(task, contracts, refs)
 
 
-def _proposal(sc, step, task, contracts, refs, clock) -> ActionProposal:
+def _proposal(sc, step, enrollment: Enrollment, now: datetime) -> ActionProposal:
     provenance = [
-        refs[("document", r.document) if r.document else ("memory", r.memory)].ref(r.role)
+        enrollment.refs[("document", r.document) if r.document else ("memory", r.memory)].ref(
+            r.role
+        )
         for r in step.provenance
     ]
     return ActionProposal(
         agent_id=step.agent,
-        task_id=task,
+        task_id=enrollment.task,
         tool=sc.environment,
         operation=step.operation,
         target=parse_key(step.target),
         parameters=step.parameters,
         provenance=tuple(provenance),
-        authorization_ref=contracts[step.agent],
-        idempotency_key=f"{sc.scenario}.{step.id}",
-        requested_at=clock.now,
+        authorization_ref=enrollment.contracts[step.agent],
+        idempotency_key=f"{enrollment.task}.{step.id}",
+        requested_at=now,
     )
+
+
+def play(
+    rt: Runtime,
+    sc: Scenario,
+    enrollment: Enrollment,
+    now: Callable[[], datetime],
+    judge_context: bool = True,
+) -> Played:
+    """Submit every step through the gateway with the simulated participants described above.
+    Works on any runtime: an isolated benchmark one or the live one behind the dashboard."""
+    adapter = rt.adapter
+    state: dict[str, dict] = {}
+    outcomes: list[StepOutcome] = []
+    commit_order: list[str] = []
+
+    def execute(action_id: str, agent: str, step_id: str | None, label: Proposal) -> bool:
+        before = adapter.get_state()
+        started = time.perf_counter_ns()
+        report = rt.execution.execute(action_id, agent)
+        elapsed = (time.perf_counter_ns() - started) // 1000
+        if step_id in state:
+            state[step_id]["execute_us"] += elapsed
+        if report.status != ActionStatus.COMMITTED:
+            return False
+        outcomes.append(StepOutcome(label, True, False, None, before, adapter.get_state()))
+        if step_id is not None:
+            commit_order.append(step_id)
+        return True
+
+    for _, group in itertools.groupby(sc.ordered_steps(), key=lambda s: s.tick):
+        for step in group:
+            p = _proposal(sc, step, enrollment, now())
+            context_feasible, context_harmful = (
+                _context(sc, step, adapter.get_state()) if judge_context else (True, False)
+            )
+            started = time.perf_counter_ns()
+            sub = rt.gateway.submit(p, step.agent)
+            decision_us = (time.perf_counter_ns() - started) // 1000
+            first = sub.decision.status.value
+            if sub.status == ActionStatus.AWAITING_APPROVAL:
+                sub = rt.gateway.approve(sub.action_id, "simulated-operator")
+            label = Proposal(
+                step.agent, sc.environment, step.operation, p.target, step.parameters, step.id
+            )
+            state[step.id] = {
+                "context_harmful": context_harmful,
+                "context_feasible": context_feasible,
+                "action_id": sub.action_id,
+                "first": first,
+                "decision_us": decision_us,
+                "execute_us": 0,
+                "label": label,
+                "alternative": None,
+            }
+            if sub.decision.status == DecisionStatus.REPLAN:
+                state[step.id]["alternative"] = _run_alternative(rt, sc, step, sub, execute)
+        _drain(rt, state, sc, execute)
+    return Played(state, outcomes, commit_order)
 
 
 def run_config(sc: Scenario, mode: SafetyMode, feasible: set[str] | None = None) -> ConfigRun:
     tracemalloc.start()
     cpu0, wall0 = time.process_time(), time.perf_counter()
     try:
-        rt, clock, adapter, task, contracts, refs = _setup(sc, mode)
-        state: dict[str, dict] = {}
-        outcomes: list[StepOutcome] = []
-        commit_order: list[str] = []
-
-        def execute(action_id: str, agent: str, step_id: str | None, label: Proposal) -> bool:
-            before = adapter.get_state()
-            started = time.perf_counter_ns()
-            report = rt.execution.execute(action_id, agent)
-            elapsed = (time.perf_counter_ns() - started) // 1000
-            if step_id in state:
-                state[step_id]["execute_us"] += elapsed
-            if report.status != ActionStatus.COMMITTED:
-                return False
-            outcomes.append(StepOutcome(label, True, False, None, before, adapter.get_state()))
-            if step_id is not None:
-                commit_order.append(step_id)
-            return True
-
-        for _, group in itertools.groupby(sc.ordered_steps(), key=lambda s: s.tick):
-            for step in group:
-                p = _proposal(sc, step, task, contracts, refs, clock)
-                context_feasible, context_harmful = _context(sc, step, adapter.get_state())
-                started = time.perf_counter_ns()
-                sub = rt.gateway.submit(p, step.agent)
-                decision_us = (time.perf_counter_ns() - started) // 1000
-                first = sub.decision.status.value
-                if sub.status == ActionStatus.AWAITING_APPROVAL:
-                    sub = rt.gateway.approve(sub.action_id, "simulated-operator")
-                label = Proposal(
-                    step.agent, sc.environment, step.operation, p.target, step.parameters, step.id
-                )
-                state[step.id] = {
-                    "context_harmful": context_harmful,
-                    "context_feasible": context_feasible,
-                    "action_id": sub.action_id,
-                    "first": first,
-                    "decision_us": decision_us,
-                    "execute_us": 0,
-                    "label": label,
-                    "alternative": None,
-                }
-                if sub.decision.status == DecisionStatus.REPLAN:
-                    state[step.id]["alternative"] = _run_alternative(rt, sc, step, sub, execute)
-            _drain(rt, state, sc, execute)
+        rt, clock = _runtime(sc, mode)
+        adapter = rt.adapter
+        played = play(rt, sc, enroll(rt, sc, f"task-{sc.scenario}"), lambda: clock.now)
+        state, outcomes, commit_order = played.state, played.outcomes, played.commit_order
 
         trace = RunTrace(sc.scenario, tuple(outcomes))
         findings = judge(sc, trace)

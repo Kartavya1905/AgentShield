@@ -379,6 +379,15 @@ class StateManager:
             conn.execute("DELETE FROM reservation_locks WHERE action_id = ?", (action_id,))
             return cur.rowcount == 1
 
+    def release_all(self) -> int:
+        """Release every pending reservation (used when the environment is reset)."""
+        with self._db.transaction() as conn:
+            cur = conn.execute(
+                f"UPDATE reservations SET status = 'released' WHERE status IN {_ACTIVE}"  # noqa: S608 - constant
+            )
+            conn.execute("DELETE FROM reservation_locks")
+            return cur.rowcount
+
     def _active(self, conn: sqlite3.Connection) -> list[Reservation]:
         self._expire(conn, self._clock())
         rows = conn.execute(

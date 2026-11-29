@@ -15,6 +15,7 @@ from agentshield.api.auth import (
 )
 from agentshield.api.dashboard import router as dashboard_router
 from agentshield.api.errors import install_error_handlers
+from agentshield.api.investigate import router as investigate_router
 from agentshield.api.v1 import router as v1_router
 from agentshield.core.config import Settings
 from agentshield.core.db import Database
@@ -101,4 +102,5 @@ def create_app(
     app.include_router(router, prefix="/api/v1")
     app.include_router(v1_router, prefix="/api/v1")
     app.include_router(dashboard_router, prefix="/api/v1")
+    app.include_router(investigate_router, prefix="/api/v1")
     return app

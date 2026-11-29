@@ -27,6 +27,8 @@ node_modules/
 frontend/dist/
 frontend/test-results/
 frontend/playwright-report/
+frontend/e2e/.data/
+frontend/test-results/
 
 # Generated benchmark output (regenerate with `agentshield bench`)
 benchmarks/results/

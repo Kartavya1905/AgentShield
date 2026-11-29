@@ -40,6 +40,8 @@ npm run dev
 
 Open http://127.0.0.1:3700 and sign in with `backend\data\operator.token` (or `viewer.token` for read-only). To fill it with a short multi-agent story: `backend\.venv\Scripts\python scripts\seed_demo.py`.
 
+As operator, **Scenarios & environment** plays a scenario live (resetting the environment first) or compares it under modes A/B/C; **Digital twin & graph**, **Conflicts**, **Incidents**, **Event replay** and **Benchmarks** explain what happened. End-to-end tests start their own servers: `$env:PW_CHANNEL="msedge"; npm run e2e` (or `npx playwright install chromium` once and omit the variable).
+
 ## Kiro
 
 `.kiro/` holds steering, specs and hooks. Files marked "Authored by Claude Code" were written with Claude Code, not generated in Kiro.
