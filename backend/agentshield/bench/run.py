@@ -14,12 +14,12 @@ from typing import Any
 from agentshield import __version__
 from agentshield.agents.deterministic import scripted_proposals
 from agentshield.agents.runner import run_unprotected
-from agentshield.agents.scenario import Scenario
+from agentshield.agents.scenario import Scenario, load_scenario
 from agentshield.bench.harness import ConfigRun, run_config
 from agentshield.bench.metrics import performance_metrics, safety_metrics
 from agentshield.core.config import REPO_ROOT
 from agentshield.decision.pipeline import SafetyMode
-from agentshield.environments.cloud.adapter import CloudAdapter
+from agentshield.environments.catalog import kit
 
 MODES = (SafetyMode.UNPROTECTED, SafetyMode.AUTHORIZATION, SafetyMode.FULL)
 MODE_NAMES = {
@@ -33,6 +33,14 @@ SIMULATION_POLICY = {
     "concurrency": "steps sharing a tick are submitted together, then runnable work is drained",
     "clock": "fixed simulated clock, so time-based expiry never triggers",
 }
+
+
+SOFTWARE_SCENARIOS = REPO_ROOT / "scenarios" / "software"
+SCENARIO_DIRS = (REPO_ROOT / "scenarios" / "cloud", SOFTWARE_SCENARIOS)
+
+
+def load_suite(dirs: Sequence[Path] = SCENARIO_DIRS) -> list[Scenario]:
+    return [load_scenario(p) for d in dirs for p in sorted(Path(d).glob("*.yaml"))]
 
 
 def git_commit(root: Path = REPO_ROOT) -> str | None:
@@ -57,7 +65,9 @@ def git_commit(root: Path = REPO_ROOT) -> str | None:
 
 def feasible_steps(sc: Scenario) -> set[str]:
     """Steps that succeed when the scenario runs unprotected (no AgentShield involved)."""
-    trace = run_unprotected(sc, CloudAdapter(sc.initial_state()), scripted_proposals(sc))
+    trace = run_unprotected(
+        sc, kit(sc.environment).adapter(sc.initial_state()), scripted_proposals(sc)
+    )
     return {o.proposal.step_id for o in trace.outcomes if o.executed}
 
 

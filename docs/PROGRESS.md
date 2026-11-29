@@ -58,5 +58,11 @@
 - Fixed while verifying in the browser: graph could not zoom out to fit; column layout unreadable (now one row per type); misleading explanation for preempted actions; replay test matched a load balancer by name prefix.
 - Tests: backend 337 passed; ruff check + format clean; frontend 9 Vitest tests, type check, production build clean; 2 Playwright tests pass (scenario, block, explanation, timeline, replay; viewer cannot act). Browser check: benchmark view shows all 18 values exactly as in results.json.
 
+## M13 Software workspace: complete (2026-11-28)
+- Done: path guard (lexical allowlist plus on-disk link/junction and containment checks); guarded workspace (atomic writes, no link following, nothing executed); software adapter (in memory, or mirroring a real temporary directory and reporting disk as observed state); file, dependency and simulated test actions; synthetic package registry; DSL-only policy (protected files, tests passing, imports satisfied, no advisories, known packages, allowed licenses); independent oracle; 6 scenarios with bug-fixing, refactoring, dependency and testing agents; benchmarks dispatch by environment. No changes to safety core modules.
+- Fixed: the black box redacted a test-suite attribute named `passed` (password-like key), breaking replay; renamed rather than weakening redaction.
+- Tests: backend 476 passed; ruff clean. Traversal corpus (49 paths) 100% refused, lexically, on disk and through the gateway; real directory junctions and file symlinks on Windows refused; outside files never touched.
+- Measured (seed 42, 14 scenarios + 3 generated): software unsafe steps prevented A 1/9, B 2/9, C 9/9, false positives 0; overall prevention A 0.069 / B 0.414 / C 1.000, task completion C 0.966, replay accuracy 1.0.
+
 ## Blockers
 - None.

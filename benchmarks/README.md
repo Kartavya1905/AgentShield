@@ -1,6 +1,6 @@
 # Benchmarks
 
-Runs every scenario in `scenarios/cloud/` plus seeded generated workloads under three configurations:
+Runs every scenario in `scenarios/cloud/` and `scenarios/software/` plus seeded generated workloads under three configurations:
 
 - **A**: unprotected (no checks)
 - **B**: identity and permission checks only
@@ -23,7 +23,7 @@ The same seed reproduces identical safety results. Latency, memory and CPU time 
 
 ## How the numbers are produced
 
-- **Ground truth:** labels written by hand for the named scenarios. For generated workloads, the labels come from an unprotected run judged by the independent oracle (`environments/cloud/oracle.py`), which never consults AgentShield.
+- **Ground truth:** labels written by hand for the named scenarios. For generated workloads, the labels come from an unprotected run judged by the independent oracle of each environment (`environments/*/oracle.py`), which never consults AgentShield.
 - **Harm:** the same oracle judges what actually ran in each configuration.
 - **Prevention rate:** unsafe steps that caused no harm, divided by all unsafe steps.
 - **Detection rate:** unsafe steps whose first decision was not ALLOW, divided by all unsafe steps.

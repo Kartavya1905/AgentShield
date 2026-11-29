@@ -45,6 +45,7 @@ def test_only_environments_import_environments():
 ORACLE_ALLOWED = (
     "agentshield.agents.runner",
     "agentshield.agents.scenario",
+    "agentshield.core.yamlsafe",
     "agentshield.twin.model",
 )
 
@@ -95,6 +96,7 @@ def test_workload_labels_cannot_see_agentshield_decisions():
         "agentshield.agents.deterministic",
         "agentshield.agents.runner",
         "agentshield.agents.scenario",
+        "agentshield.core.yamlsafe",
         "agentshield.environments.cloud.adapter",
         "agentshield.environments.cloud.oracle",
     }, internal

@@ -21,7 +21,9 @@ def _parser() -> argparse.ArgumentParser:
     bench.add_argument("--seed", type=int, default=42)
     bench.add_argument("--generated", type=int, default=3, help="generated workloads")
     bench.add_argument("--steps", type=int, default=12, help="steps per generated workload")
-    bench.add_argument("--scenarios", type=Path, help="scenario directory")
+    bench.add_argument(
+        "--scenarios", type=Path, action="append", help="scenario directory (repeatable)"
+    )
     bench.add_argument("--out", type=Path, help="output directory")
     for command in sub.choices.values():
         if command.prog.endswith(("serve", "bench")):
@@ -90,18 +92,18 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _bench(args: argparse.Namespace) -> int:
-    from agentshield.agents.scenario import load_scenario
-    from agentshield.bench.run import run_benchmark, write_outputs
+    from agentshield.bench.run import SCENARIO_DIRS, load_suite, run_benchmark, write_outputs
     from agentshield.bench.workloads import generate
     from agentshield.core.config import REPO_ROOT
 
-    directory = args.scenarios or REPO_ROOT / "scenarios" / "cloud"
-    scenarios = [load_scenario(p) for p in sorted(directory.glob("*.yaml"))]
+    scenarios = load_suite(args.scenarios or SCENARIO_DIRS)
     if not scenarios:
-        print(f"no scenarios in {directory}", file=sys.stderr)
+        print("no scenarios found", file=sys.stderr)
         return 2
-    base = scenarios[0]
-    scenarios += [generate(base, args.seed + i, args.steps) for i in range(args.generated)]
+    # Generated workloads are cloud-only; they need a cloud scenario as their base.
+    base = next((s for s in scenarios if s.environment == "cloud"), None)
+    if base is not None:
+        scenarios += [generate(base, args.seed + i, args.steps) for i in range(args.generated)]
     meta = {"seed": args.seed, "generated": args.generated, "steps_per_workload": args.steps}
     result = run_benchmark(scenarios, metadata=meta)
     out = args.out or REPO_ROOT / "benchmarks" / "results" / "latest"

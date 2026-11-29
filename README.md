@@ -42,6 +42,10 @@ Open http://127.0.0.1:3700 and sign in with `backend\data\operator.token` (or `v
 
 As operator, **Scenarios & environment** plays a scenario live (resetting the environment first) or compares it under modes A/B/C; **Digital twin & graph**, **Conflicts**, **Incidents**, **Event replay** and **Benchmarks** explain what happened. End-to-end tests start their own servers: `$env:PW_CHANNEL="msedge"; npm run e2e` (or `npx playwright install chromium` once and omit the variable).
 
+## Software workspace
+
+A second environment: a synthetic repository in a real temporary directory (`scenarios/software/`). Bug-fixing, refactoring, dependency and testing agents edit files, change dependencies against a synthetic local registry, and run declarative tests; repository code is never executed. A path guard refuses traversal, links and anything outside the workspace. `agentshield bench` includes these scenarios.
+
 ## Kiro
 
 `.kiro/` holds steering, specs and hooks. Files marked "Authored by Claude Code" were written with Claude Code, not generated in Kiro.
