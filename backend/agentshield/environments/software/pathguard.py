@@ -66,6 +66,8 @@ class PathGuard:
                 st = os.lstat(current)
             except FileNotFoundError:
                 continue
+            except NotADirectoryError:  # POSIX: an earlier segment is a file
+                raise PathViolation(f"{path}: {part} is under a file, not a directory") from None
             if is_link(st):
                 raise PathViolation(f"{path} passes through a link")
         real = os.path.realpath(current)

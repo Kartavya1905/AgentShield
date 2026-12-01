@@ -113,7 +113,7 @@ export function Benchmarks({ version, role }: { version: number; role: Role }) {
   const [result, setResult] = useState<BenchmarkResult | null>(null);
   const [form, setForm] = useState({ seed: "42", generated: "3", steps: "12" });
   const [error, setError] = useState<unknown>(null);
-  const running = list.data?.jobs.some((j) => j.status === "running");
+  const running = list.data?.jobs?.some((j) => j.status === "running");
 
   useEffect(() => {
     const chosen = name ?? list.data?.runs[0]?.name;

@@ -242,6 +242,20 @@ export interface PlayResult {
   steps: { step_id: string; agent: string; operation: string; target: string; expected: string; action_id: string; first_decision: string; final_status: string }[];
 }
 
+export interface StateResource {
+  resource_type: string;
+  resource_id: string;
+  status: string;
+  attributes: Record<string, unknown>;
+  version: number;
+}
+
+export interface StateResponse {
+  resources: StateResource[];
+  state_hash: string;
+  global_version: number;
+}
+
 export interface CompareResult {
   scenario: string;
   modes: Record<string, { metrics: Metrics; steps: { step_id: string; expected: string; first_decision: string; final_status: string; harm: boolean }[] }>;

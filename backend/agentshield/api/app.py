@@ -19,7 +19,7 @@ from agentshield.api.investigate import router as investigate_router
 from agentshield.api.v1 import router as v1_router
 from agentshield.core.config import Settings
 from agentshield.core.db import Database
-from agentshield.environments.cloud.adapter import CloudAdapter
+from agentshield.environments.catalog import kit
 from agentshield.immune.service import ImmuneConfig
 from agentshield.llm.classifier import LLMInjectionClassifier
 from agentshield.llm.client import OllamaModel
@@ -32,7 +32,7 @@ router = APIRouter()
 
 
 def default_runtime(settings: Settings, db: Database) -> Runtime:
-    adapter = CloudAdapter(load_topology(settings.topology_path))
+    adapter = kit(settings.environment).adapter(load_topology(settings.topology_path))
     immune = ImmuneConfig()
     if settings.llm_model:
         model = OllamaModel(settings.llm_model, settings.ollama_url)
