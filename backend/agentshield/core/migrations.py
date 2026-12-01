@@ -177,4 +177,16 @@ MIGRATIONS: tuple[tuple[int, tuple[str, ...]], ...] = (
             )""",
         ),
     ),
+    (
+        7,
+        (
+            # Stores string-valued metadata. The first row written is 'environment', which
+            # records which adapter was first loaded. Runtime.create refuses to start when the
+            # configured environment differs from this value (fail closed).
+            """CREATE TABLE text_meta (
+                name TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            )""",
+        ),
+    ),
 )

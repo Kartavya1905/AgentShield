@@ -51,6 +51,33 @@ class Runtime:
         db.migrate()
         events = EventStore(db)
         state = StateManager(db, clock, events)
+        env_name = adapter.name
+        with db.transaction() as conn:
+            row = conn.execute("SELECT value FROM text_meta WHERE name = 'environment'").fetchone()
+            if row is None:
+                # No environment recorded yet.  For a brand-new database, committed state
+                # is empty.  For a database that predates this check (migration 7), committed
+                # state is non-empty and can only be cloud — record that, then compare so a
+                # cross-environment attempt is still refused.
+                committed_count = conn.execute(
+                    "SELECT COUNT(*) FROM resources WHERE deleted = 0"
+                ).fetchone()[0]
+                recorded = "cloud" if committed_count > 0 else env_name
+                conn.execute(
+                    "INSERT INTO text_meta (name, value) VALUES ('environment', ?)", (recorded,)
+                )
+                if recorded != env_name:
+                    raise RuntimeError(
+                        f"database was created with environment {recorded!r} but "
+                        f"AGENTSHIELD_ENVIRONMENT is {env_name!r}; "
+                        "refusing to start to avoid mixing incompatible state"
+                    )
+            elif row[0] != env_name:
+                raise RuntimeError(
+                    f"database was created with environment {row[0]!r} but "
+                    f"AGENTSHIELD_ENVIRONMENT is {env_name!r}; "
+                    "refusing to start to avoid mixing incompatible state"
+                )
         if not state.committed().resources:
             state.load(adapter.discover())
         policies = PolicyRegistry()

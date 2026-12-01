@@ -92,9 +92,11 @@ def main(argv: list[str] | None = None) -> int:
             return 0 if report.ok else 1
         from agentshield.blackbox.counterfactual import counterfactual
         from agentshield.decision.pipeline import SafetyMode
-        from agentshield.environments.cloud.adapter import CloudAdapter
+        from agentshield.environments.catalog import kit
 
-        report = counterfactual(db, issuer, CloudAdapter, SafetyMode(args.mode))
+        report = counterfactual(
+            db, issuer, kit(settings.environment).adapter, SafetyMode(args.mode)
+        )
         print(json.dumps(report.summary()))
         return 0 if report.ok else 1
     finally:

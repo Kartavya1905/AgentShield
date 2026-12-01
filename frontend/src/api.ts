@@ -9,6 +9,7 @@ import type {
   ReplayState,
   ReplaySteps,
   ScenarioInfo,
+  StateResponse,
   TwinView,
   ActionRow,
   AgentRow,
@@ -100,6 +101,7 @@ export const api = {
   compare: (name: string) => request<CompareResult>("POST", `/scenarios/${name}/compare`),
   reset: (scenario?: string) =>
     request<{ expired: number; state_hash: string }>("POST", "/environment/reset", { scenario: scenario ?? null }),
+  state: () => request<StateResponse>("GET", "/state"),
   events: (params: { action_id?: string; type_prefix?: string; after_seq?: number; limit?: number }) =>
     request<{ events: AuditEvent[] }>("GET", "/audit/events" + query(params)).then((r) => r.events),
 };

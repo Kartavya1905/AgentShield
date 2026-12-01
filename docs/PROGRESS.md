@@ -74,5 +74,11 @@
 - Observed while testing: terminating a server is allowed without approval (only critical-risk irreversible actions need a human); a fourth jointly over-budget start is deferred, then blocked once the others land.
 - Tests: backend 603 passed, 1 skipped (opt-in live LLM); ruff clean; frontend 9 Vitest, typecheck, build; Playwright 3 passed. Fresh clone following README: 602 passed (before the last reference check was added), the same frontend and Playwright results, `serve` healthy, benchmark safety metrics identical to the working copy.
 
+## M16 Software workspace dashboard (built with Kiro): complete (2026-12-01)
+- Done (Kiro CLI, 6 sessions, from its own spec): environment selection at startup with a recorded-environment check; Software workspace page (files, dependencies, tests, health summaries, recent actions, twin preview); App-level navigation tests.
+- Caught in review and fixed by Kiro: the page was unreachable from the menu (stale hash handler); advisory counts read a field the API never sends; test health read the last test run instead of live statuses; old databases could switch environment; a CLI test read the real data folder (failed on Linux); 768 px overflow; reload and hash-ordering races.
+- Also fixed (Claude Code): the path guard crashed instead of refusing on Linux when a file is used as a folder (first CI run failed on Ubuntu).
+- Tests: backend 614 passed, 1 skipped on Windows and Linux; frontend 18 Vitest (3 consecutive runs), typecheck, build; Playwright 3 passed. Browser-checked in software mode at desktop and 768 px.
+
 ## Blockers
 - None.
