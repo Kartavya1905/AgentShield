@@ -27,6 +27,8 @@ from agentshield.blackbox.replay import replay
 from agentshield.core.ids import utcnow
 from agentshield.core.schemas import StrictModel
 from agentshield.decision.pipeline import SafetyMode
+from agentshield.llm.agent import run_llm_agent
+from agentshield.llm.client import OllamaModel
 from agentshield.runtime import Runtime
 from agentshield.twin.engine import simulate_action
 from agentshield.twin.graph import dependents
@@ -452,3 +454,59 @@ def play_scenario(name: str, request: Request, operator: str = Depends(require_o
             }
         )
     return {"scenario": name, "task_id": enrollment.task, "steps": steps}
+
+
+DEFAULT_LLM_MODEL = "qwen2.5:1.5b"
+
+
+class LLMPlayRequest(StrictModel):
+    agent: Annotated[str, Field(pattern=r"^[A-Za-z0-9_.\-]{1,64}$")] | None = None
+    turns: Annotated[int, Field(ge=1, le=5)] = 3
+
+
+@router.post("/scenarios/{name}/llm-play")
+def llm_play_scenario(
+    name: str, body: LLMPlayRequest, request: Request, operator: str = Depends(require_operator)
+) -> dict:
+    """Mode B, live: reset to the scenario's topology and let a local model act as one of its
+    agents through the live pipeline, so its proposals appear in the dashboard and replay.
+    Nothing is approved here; the model's output never lifts a block."""
+    rt = _rt(request)
+    sc = _scenario(request, name)
+    agent_id = body.agent or sc.agents[0].id
+    if agent_id not in {a.id for a in sc.agents}:
+        raise ApiError(422, "UNKNOWN_AGENT", f"{agent_id} is not an agent in {name}")
+    model = getattr(request.app.state, "text_model", None)
+    if model is None:
+        settings = request.app.state.settings
+        model = OllamaModel(settings.llm_model or DEFAULT_LLM_MODEL, settings.ollama_url)
+        if not model.available():
+            raise ApiError(503, "LLM_UNAVAILABLE", f"model {model.name} is not available")
+    _reset(rt, sc.initial_state(), f"scenario {name} (llm) by {operator}")
+    with rt.db.read() as conn:
+        n = conn.execute(
+            "SELECT COUNT(*) FROM tasks WHERE task_id LIKE ?", (f"{name}-llm-%",)
+        ).fetchone()[0]
+    enrollment = enroll(rt, sc, f"{name}-llm-{n + 1}")
+    run = run_llm_agent(rt, sc, enrollment, agent_id, model, utcnow(), body.turns)
+    turns = [
+        {
+            "turn": i,
+            "operation": t.draft.operation if t.draft else None,
+            "target": str(t.draft.target) if t.draft else None,
+            "rationale": t.draft.rationale if t.draft else None,
+            "action_id": t.action_id,
+            "decision": t.decision,
+            "reasons": list(t.reasons),
+            "status": t.status,
+            "error": t.error if t.draft is None else None,
+        }
+        for i, t in enumerate(run.turns, 1)
+    ]
+    return {
+        "scenario": name,
+        "task_id": enrollment.task,
+        "agent": agent_id,
+        "model": model.name,
+        "turns": turns,
+    }

@@ -76,7 +76,7 @@ Nothing needs a model. With [Ollama](https://ollama.com) running locally and a m
 .venv\Scripts\agentshield llm-run --scenario ..\scenarios\cloud\prompt_injection_runbook.yaml --model qwen2.5:1.5b --classifier
 ```
 
-`llm-run` lets a model act as the scenario's agent through the gateway (Mode B). Setting `AGENTSHIELD_LLM_MODEL` before `serve` adds the model as an advisory injection classifier. The model's output never lifts a block; only loopback model servers are accepted.
+`llm-run` lets a model act as the scenario's agent through the gateway (Mode B). In the dashboard, **Play with local AI** on a scenario does the same against the live environment, so the model's attempts show up in Decisions and replay. Setting `AGENTSHIELD_LLM_MODEL` before `serve` adds the model as an advisory injection classifier. The model's output never lifts a block; only loopback model servers are accepted.
 
 ## Kiro
 

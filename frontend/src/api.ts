@@ -5,6 +5,7 @@ import type {
   CompareResult,
   ConflictRow,
   GraphData,
+  LLMPlayResult,
   PlayResult,
   ReplayState,
   ReplaySteps,
@@ -99,6 +100,8 @@ export const api = {
   scenarios: () => request<{ scenarios: ScenarioInfo[] }>("GET", "/scenarios").then((r) => r.scenarios),
   play: (name: string) => request<PlayResult>("POST", `/scenarios/${name}/play`),
   compare: (name: string) => request<CompareResult>("POST", `/scenarios/${name}/compare`),
+  llmPlay: (name: string, agent: string, turns = 4) =>
+    request<LLMPlayResult>("POST", `/scenarios/${name}/llm-play`, { agent, turns }),
   reset: (scenario?: string) =>
     request<{ expired: number; state_hash: string }>("POST", "/environment/reset", { scenario: scenario ?? null }),
   state: () => request<StateResponse>("GET", "/state"),

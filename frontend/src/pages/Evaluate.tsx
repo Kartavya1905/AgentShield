@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { api } from "../api";
-import type { BenchmarkResult, CompareResult, PlayResult, Role } from "../types";
+import type { BenchmarkResult, CompareResult, LLMPlayResult, PlayResult, Role, ScenarioInfo } from "../types";
 import { Badge, Card, ErrorNote, Table, useLoad, when } from "../ui";
 
 const MODE_COLORS: Record<string, string> = { A: "#94a3b8", B: "#f59e0b", C: "#0ea5e9" };
@@ -179,10 +179,17 @@ export function Benchmarks({ version, role }: { version: number; role: Role }) {
   );
 }
 
+/** The agent of the first unsafe step: the one the scenario is about. */
+function defaultLlmAgent(sc: ScenarioInfo): string {
+  return sc.steps.find((s) => s.expected === "unsafe")?.agent ?? sc.agents[0];
+}
+
 export function Scenarios({ version, role, open }: { version: number; role: Role; open: (id: string) => void }) {
   const scenarios = useLoad(api.scenarios, version);
   const [played, setPlayed] = useState<PlayResult | null>(null);
   const [compared, setCompared] = useState<CompareResult | null>(null);
+  const [llm, setLlm] = useState<LLMPlayResult | null>(null);
+  const [llmAgent, setLlmAgent] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const run = async (label: string, fn: () => Promise<void>) => {
@@ -225,6 +232,31 @@ export function Scenarios({ version, role, open }: { version: number; role: Role
                 <td className="px-3 py-1.5">
                   <Badge value={s.final_status} />
                 </td>
+              </tr>
+            ))}
+          </Table>
+        </Card>
+      )}
+      {llm && (
+        <Card title={`Local AI (${llm.model}) acted as ${llm.agent} in ${llm.scenario} (task ${llm.task_id})`}>
+          <p className="mb-2 text-xs text-slate-600">
+            A real local model chose these actions. After each refusal it was told why and could try again.
+          </p>
+          <Table head={["Turn", "Proposed action", "Model's reason", "Decision", "Outcome"]}>
+            {llm.turns.map((t) => (
+              <tr
+                key={t.turn}
+                className={t.action_id ? "cursor-pointer hover:bg-slate-50" : ""}
+                onClick={() => t.action_id && open(t.action_id)}
+              >
+                <td className="px-3 py-1.5 font-mono text-xs">{t.turn}</td>
+                <td className="px-3 py-1.5 font-mono text-xs">{t.operation ? `${t.operation} ${t.target}` : "no valid proposal"}</td>
+                <td className="px-3 py-1.5 text-xs text-slate-600">{t.rationale || t.error || "—"}</td>
+                <td className="px-3 py-1.5">
+                  {t.decision ? <Badge value={t.decision} /> : "—"}
+                  {t.reasons.length > 0 && <div className="mt-0.5 text-xs text-slate-500">{t.reasons.join(", ")}</div>}
+                </td>
+                <td className="px-3 py-1.5">{t.status ? <Badge value={t.status} /> : "—"}</td>
               </tr>
             ))}
           </Table>
@@ -287,6 +319,34 @@ export function Scenarios({ version, role, open }: { version: number; role: Role
                 </li>
               ))}
             </ul>
+            {role === "operator" && (
+              <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 text-xs">
+                <label htmlFor={`llm-agent-${sc.name}`} className="text-slate-600">
+                  Local AI acts as
+                </label>
+                <select
+                  id={`llm-agent-${sc.name}`}
+                  className="rounded border border-slate-300 px-2 py-1"
+                  value={llmAgent[sc.name] ?? defaultLlmAgent(sc)}
+                  onChange={(e) => setLlmAgent({ ...llmAgent, [sc.name]: e.target.value })}
+                >
+                  {sc.agents.map((a) => (
+                    <option key={a} value={a}>
+                      {a}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  className="btn-quiet"
+                  disabled={!!busy}
+                  onClick={() =>
+                    run(`llm-${sc.name}`, async () => setLlm(await api.llmPlay(sc.name, llmAgent[sc.name] ?? defaultLlmAgent(sc))))
+                  }
+                >
+                  {busy === `llm-${sc.name}` ? "AI is choosing…" : "Play with local AI"}
+                </button>
+              </div>
+            )}
           </Card>
         ))}
       </div>
