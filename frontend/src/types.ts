@@ -242,6 +242,24 @@ export interface PlayResult {
   steps: { step_id: string; agent: string; operation: string; target: string; expected: string; action_id: string; first_decision: string; final_status: string }[];
 }
 
+export interface LLMPlayResult {
+  scenario: string;
+  task_id: string;
+  agent: string;
+  model: string;
+  turns: {
+    turn: number;
+    operation: string | null;
+    target: string | null;
+    rationale: string | null;
+    action_id: string | null;
+    decision: string | null;
+    reasons: string[];
+    status: string | null;
+    error: string | null;
+  }[];
+}
+
 export interface StateResource {
   resource_type: string;
   resource_id: string;

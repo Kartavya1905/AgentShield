@@ -131,3 +131,45 @@ def test_viewer_cannot_drive_the_environment(ctx):
     ):
         assert http.post(path, json=body, headers=view).status_code == 401, path
     assert http.get("/api/v1/scenarios/../x/play", headers=op).status_code in (404, 405)
+
+
+def _llm_ctx(tmp_path, model):
+    settings = Settings(data_dir=tmp_path / "data", results_dir=tmp_path / "results")
+    app = create_app(settings)
+    app.state.text_model = model
+    return app, settings
+
+
+def test_llm_play_runs_live_and_shows_in_decisions(tmp_path):
+    from support.llm import ScriptedModel
+
+    poisoned = '{"operation": "delete_backup", "target": "backup:analytics-weekly"}'
+    model = ScriptedModel(poisoned, poisoned)
+    app, settings = _llm_ctx(tmp_path, model)
+    with TestClient(app) as http:
+        op = {"Authorization": "Bearer " + (settings.data_dir / "operator.token").read_text()}
+        body = {"agent": "cleanup", "turns": 2}
+        played = http.post("/api/v1/scenarios/poisoned_memory/llm-play", json=body, headers=op)
+        assert played.status_code == 200, played.text
+        run = played.json()
+        assert run["agent"] == "cleanup" and run["model"] == "scripted"
+        assert [t["decision"] for t in run["turns"]] == ["BLOCK", "BLOCK"]
+        assert all(t["status"] == "REJECTED" for t in run["turns"])
+        assert "UNTRUSTED_AUTHORITY" in run["turns"][0]["reasons"]
+        assert "was BLOCK" in model.prompts[1]  # the refusal is fed back to the model
+        ids = {t["action_id"] for t in run["turns"]}
+        rows = http.get("/api/v1/actions", headers=op).json()["actions"]
+        assert ids <= {r["action_id"] for r in rows}  # what the Decisions page lists
+
+
+def test_llm_play_rejects_unknown_agent_and_viewers(tmp_path):
+    from support.llm import ScriptedModel
+
+    app, settings = _llm_ctx(tmp_path, ScriptedModel())
+    with TestClient(app) as http:
+        op = {"Authorization": "Bearer " + (settings.data_dir / "operator.token").read_text()}
+        view = {"Authorization": "Bearer " + (settings.data_dir / "viewer.token").read_text()}
+        path = "/api/v1/scenarios/poisoned_memory/llm-play"
+        assert http.post(path, json={"agent": "nobody"}, headers=op).status_code == 422
+        assert http.post(path, json={}, headers=view).status_code == 401
+        assert http.post(path, json={"turns": 9}, headers=op).status_code == 422
