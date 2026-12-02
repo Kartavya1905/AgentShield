@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Backend lint and test on save",
+      "description": "Authored by Claude Code. Runs ruff and the tests related to an edited backend Python file.",
+      "trigger": "PostFileSave",
+      "matcher": "(backend/agentshield/.*[^/]*\\.py$|backend/tests/.*[^/]*\\.py$)",
+      "action": {
+        "type": "agent",
+        "prompt": "From the backend directory run `.venv\\Scripts\\python -m ruff check .` and the pytest tests related to the edited file. Report failures only. Never weaken a test to make it pass."
+      },
+      "enabled": false
+    }
+  ]
+}

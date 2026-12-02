@@ -80,7 +80,7 @@ Nothing needs a model. With [Ollama](https://ollama.com) running locally and a m
 
 ## Kiro
 
-`.kiro/` holds steering, specs and hooks. Files marked "Authored by Claude Code" were written with Claude Code, not generated in Kiro.
+`.kiro/` holds steering, specs (one per milestone), agent hooks and a custom reviewer agent. Files marked "Authored by Claude Code" were written with Claude Code; M16, the reviewer agent and the scenario hook were made in Kiro. How Kiro was used is described in [docs/KIRO.md](docs/KIRO.md).
 
 ## License
 

@@ -1,0 +1,16 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "Scenario tests on save",
+      "trigger": "PostFileSave",
+      "description": "Runs integration tests for cloud and software scenarios whenever a scenario YAML file is saved.",
+      "matcher": "scenarios[\\\\/].*\\.ya?ml$",
+      "action": {
+        "type": "command",
+        "command": "backend\\.venv\\Scripts\\python -m pytest backend\\tests\\integration\\test_cloud_scenarios.py backend\\tests\\integration\\test_software_scenarios.py -q"
+      },
+      "enabled": false
+    }
+  ]
+}
